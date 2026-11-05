@@ -7,7 +7,7 @@ if (!empty($_SESSION['user_role'])) {
     switch ($_SESSION['user_role']) {
         case 'admin':    header('Location: admin_dashboard.php');  exit;
         case 'it_staff': header('Location: staff_dashboard.php');  exit;
-        default:         header('Location: user_dashboard.php');   exit;
+        default:         header('Location: dashboard.php');        exit;
     }
 }
 

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // login.php — IT Help Desk Login Page
 session_start();
 
@@ -7,7 +7,7 @@ if (!empty($_SESSION['user_role'])) {
     switch ($_SESSION['user_role']) {
         case 'admin':    header('Location: admin_dashboard.php');  exit;
         case 'it_staff': header('Location: staff_dashboard.php');  exit;
-        default:         header('Location: user_dashboard.php');   exit;
+        default:         header('Location: dashboard.php');        exit;
     }
 }
 
@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             switch ($user['role_name']) {
                 case 'admin':    header('Location: admin_dashboard.php');  exit;
                 case 'it_staff': header('Location: staff_dashboard.php');  exit;
-                default:         header('Location: user_dashboard.php');   exit;
+                default:         header('Location: dashboard.php');        exit;
             }
         } else {
             $error = 'Invalid email, password, or role. Please try again.';
