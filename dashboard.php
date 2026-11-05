@@ -27,6 +27,10 @@ $userRole = $_SESSION['user_role'] ?? 'user';
 $alertSuccess = '';
 $alertError   = '';
 
+if (isset($_GET['created']) && $_GET['created'] == '1') {
+    $alertSuccess = 'Your new support ticket has been submitted successfully!';
+}
+
 // ─────────────────────────────────────────────────────────────
 // Handle "Create New Ticket" Modal Submission
 // ─────────────────────────────────────────────────────────────
@@ -761,7 +765,7 @@ try {
         </a>
       </li>
       <li class="nav-item">
-        <a href="#ticketsSection" class="nav-link-custom">
+        <a href="submit_ticket.php" class="nav-link-custom">
           <i class="bi bi-ticket-perforated"></i>
           <span>Tickets</span>
         </a>
@@ -889,9 +893,9 @@ try {
 
         <!-- 2. Create New Ticket Button -->
         <div class="btn-create-wrap">
-          <button type="button" class="btn-create-ticket" data-bs-toggle="modal" data-bs-target="#createTicketModal">
+          <a href="submit_ticket.php" class="btn-create-ticket text-decoration-none">
             Create New Ticket
-          </button>
+          </a>
         </div>
 
         <!-- 3. Tickets Section -->
