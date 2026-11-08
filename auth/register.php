@@ -27,8 +27,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Full name must be between 2 and 100 characters.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
-    } elseif (strlen($password) < 6) {
-        $error = 'Password must be at least 6 characters long.';
+    } elseif (strlen($password) < 8 || strlen($password) > 12) {
+        $error = 'Password must be 8–12 characters long.';
+    } elseif (!preg_match('/[A-Z]/', $password)) {
+        $error = 'Password must contain at least one uppercase letter (A–Z).';
+    } elseif (!preg_match('/[a-z]/', $password)) {
+        $error = 'Password must contain at least one lowercase letter (a–z).';
+    } elseif (!preg_match('/[0-9]/', $password)) {
+        $error = 'Password must contain at least one number (0–9).';
+    } elseif (!preg_match('/[\W_]/', $password)) {
+        $error = 'Password must contain at least one special character (e.g. @, #, $, !).';
     } elseif ($password !== $confirmPassword) {
         $error = 'Password and Confirm Password do not match.';
     } else {
@@ -713,7 +721,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               class="form-control"
               id="password"
               name="password"
-              placeholder="At least 6 characters"
+              placeholder="8–12 characters (e.g. Pass@123)"
               autocomplete="new-password"
               required
             />
@@ -837,7 +845,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (hintEl) hintEl.textContent = '';
   }
 
-  // Password strength checker
+  /* Password strength rules — same as login page */
+  function validatePassword(val) {
+    if (!val)                                          return '';
+    if (val.length < 8 || val.length > 12)             return 'Password must be 8–12 characters long.';
+    if (!/[A-Z]/.test(val))                            return 'Add at least one uppercase letter (A–Z).';
+    if (!/[a-z]/.test(val))                            return 'Add at least one lowercase letter (a–z).';
+    if (!/[0-9]/.test(val))                            return 'Add at least one number (0–9).';
+    if (!/[\W_]/.test(val))                            return 'Add at least one special character (e.g. @, #, $, !).';
+    return null; // valid
+  }
+
+  // Real-time password validation & strength meter
   if (passwordInput) {
     passwordInput.addEventListener('input', () => {
       const val = passwordInput.value;
@@ -847,27 +866,42 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      const pwMsg = validatePassword(val);
+      if (pwMsg) {
+        setFieldError(passwordInput, 'passwordHint', pwMsg);
+      } else {
+        clearFieldError(passwordInput, 'passwordHint');
+        passwordInput.classList.add('is-valid-input');
+        const hintEl = document.getElementById('passwordHint');
+        if (hintEl) {
+          hintEl.textContent = '✓ Password meets all security requirements!';
+          hintEl.style.color = '#28a745';
+        }
+      }
+
+      // Dynamic Strength Meter
       strengthWrapper.style.display = 'block';
       let score = 0;
-      if (val.length >= 6) score++;
-      if (val.length >= 8) score++;
-      if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
-      if (/[0-9]/.test(val) || /[^A-Za-z0-9]/.test(val)) score++;
+      if (val.length >= 8 && val.length <= 12) score++;
+      if (/[A-Z]/.test(val)) score++;
+      if (/[a-z]/.test(val)) score++;
+      if (/[0-9]/.test(val)) score++;
+      if (/[\W_]/.test(val)) score++;
 
-      if (score <= 1) {
-        strengthFill.style.width = '30%';
+      if (score <= 2) {
+        strengthFill.style.width = '35%';
         strengthFill.style.backgroundColor = '#e74c3c';
-        strengthText.textContent = 'Weak (min 6 characters required)';
+        strengthText.textContent = 'Weak';
         strengthText.style.color = '#e74c3c';
-      } else if (score <= 3) {
-        strengthFill.style.width = '65%';
+      } else if (score < 5) {
+        strengthFill.style.width = '70%';
         strengthFill.style.backgroundColor = '#f39c12';
         strengthText.textContent = 'Medium password';
         strengthText.style.color = '#f39c12';
       } else {
         strengthFill.style.width = '100%';
         strengthFill.style.backgroundColor = '#2ecc71';
-        strengthText.textContent = 'Strong password';
+        strengthText.textContent = 'Strong password (all requirements met)';
         strengthText.style.color = '#2ecc71';
       }
 
@@ -972,16 +1006,19 @@ document.addEventListener('DOMContentLoaded', () => {
         setFieldError(roleSelect, 'roleHint', '');
       }
 
-      // Validate Password
+      // Validate Password (same rules as login page)
       const pwVal = passwordInput.value;
       if (!pwVal) {
         setFieldError(passwordInput, 'passwordHint', 'Password is required.');
         isValid = false;
-      } else if (pwVal.length < 6) {
-        setFieldError(passwordInput, 'passwordHint', 'Password must be at least 6 characters.');
-        isValid = false;
       } else {
-        setFieldError(passwordInput, 'passwordHint', '');
+        const pwMsg = validatePassword(pwVal);
+        if (pwMsg) {
+          setFieldError(passwordInput, 'passwordHint', pwMsg);
+          isValid = false;
+        } else {
+          setFieldError(passwordInput, 'passwordHint', '');
+        }
       }
 
       // Validate Confirm Password
