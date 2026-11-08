@@ -190,6 +190,11 @@ require_once __DIR__ . '/../includes/header.php';
                   <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2" title="View details">
                     <i class="bi bi-eye"></i>
                   </a>
+                  <?php if (in_array($userRole, ['admin', 'it_staff'])): ?>
+                    <a href="../tickets/delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-danger ms-1" title="Delete ticket" onclick="return confirm('Are you sure you want to delete this ticket?');">
+                      <i class="bi bi-trash"></i>
+                    </a>
+                  <?php endif; ?>
                 </td>
               </tr>
             <?php endforeach; ?>

@@ -73,6 +73,14 @@ $userRole = $_SESSION['user_role'] ?? 'user';
           <span>Categories</span>
         </a>
       </li>
+      <?php if (($userRole ?? '') === 'admin'): ?>
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/users/index.php" class="nav-link-custom <?= ($activePage === 'users') ? 'active' : '' ?>">
+            <i class="bi bi-people"></i>
+            <span>User Management</span>
+          </a>
+        </li>
+      <?php endif; ?>
       <li class="nav-item">
         <a href="<?= $basePath ?>/dashboard/index.php#reports" class="nav-link-custom <?= ($activePage === 'reports') ? 'active' : '' ?>">
           <i class="bi bi-grid"></i>
