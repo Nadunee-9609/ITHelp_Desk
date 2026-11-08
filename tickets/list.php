@@ -6,11 +6,18 @@ require_once __DIR__ . '/../config/db.php';
 $pageTitle  = 'Tickets';
 $activePage = 'tickets';
 
+$userRole  = $currentUser['role'] ?? 'user';
+$canDelete = in_array($userRole, ['admin', 'it_staff']);
+
 $alertSuccess = '';
+$alertError   = '';
+
 if (isset($_GET['deleted']) && $_GET['deleted'] == '1') {
     $alertSuccess = 'Ticket has been successfully deleted.';
 } elseif (isset($_GET['updated']) && $_GET['updated'] == '1') {
     $alertSuccess = 'Ticket has been successfully updated.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'unauthorized') {
+    $alertError = 'Access Denied: Only Admin or IT Staff are permitted to delete tickets.';
 }
 
 // Fetch all tickets
@@ -54,6 +61,14 @@ require_once __DIR__ . '/../includes/header.php';
   <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
     <i class="bi bi-check-circle-fill me-2"></i>
     <?= htmlspecialchars($alertSuccess) ?>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+<?php endif; ?>
+
+<?php if (!empty($alertError)): ?>
+  <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+    <i class="bi bi-shield-x me-2"></i>
+    <?= htmlspecialchars($alertError) ?>
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
   </div>
 <?php endif; ?>
@@ -119,9 +134,11 @@ require_once __DIR__ . '/../includes/header.php';
                 <a href="edit.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-primary" title="Edit ticket">
                   <i class="bi bi-pencil"></i>
                 </a>
-                <a href="delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-danger" title="Delete ticket" onclick="return confirm('Are you sure you want to delete this ticket?');">
-                  <i class="bi bi-trash"></i>
-                </a>
+                <?php if ($canDelete): ?>
+                  <a href="delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-danger" title="Delete ticket" onclick="return confirm('Are you sure you want to delete this ticket?');">
+                    <i class="bi bi-trash"></i>
+                  </a>
+                <?php endif; ?>
               </td>
             </tr>
           <?php endforeach; ?>

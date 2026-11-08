@@ -3,6 +3,13 @@
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
+// Only Admin or IT Staff can delete tickets
+$userRole = $currentUser['role'] ?? 'user';
+if (!in_array($userRole, ['admin', 'it_staff'])) {
+    header('Location: list.php?error=unauthorized');
+    exit;
+}
+
 $ticketId = (int)($_GET['id'] ?? 0);
 if ($ticketId > 0) {
     try {

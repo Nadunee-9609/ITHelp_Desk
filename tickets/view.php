@@ -41,6 +41,10 @@ $prioritySlug = strtolower($ticket['priority']);
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
+<?php
+$userRole  = $currentUser['role'] ?? 'user';
+$canDelete = in_array($userRole, ['admin', 'it_staff']);
+?>
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
     <a href="list.php" class="text-decoration-none text-muted small">&larr; Back to Tickets</a>
@@ -50,9 +54,11 @@ require_once __DIR__ . '/../includes/header.php';
     <a href="edit.php?id=<?= $ticket['ticket_id'] ?>" class="btn btn-outline-primary fw-semibold btn-sm px-3">
       <i class="bi bi-pencil me-1"></i> Edit Ticket
     </a>
-    <a href="delete.php?id=<?= $ticket['ticket_id'] ?>" class="btn btn-outline-danger fw-semibold btn-sm px-3" onclick="return confirm('Delete this ticket?');">
-      <i class="bi bi-trash me-1"></i> Delete
-    </a>
+    <?php if ($canDelete): ?>
+      <a href="delete.php?id=<?= $ticket['ticket_id'] ?>" class="btn btn-outline-danger fw-semibold btn-sm px-3" onclick="return confirm('Delete this ticket?');">
+        <i class="bi bi-trash me-1"></i> Delete
+      </a>
+    <?php endif; ?>
   </div>
 </div>
 
