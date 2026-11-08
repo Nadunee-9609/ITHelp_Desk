@@ -4,11 +4,8 @@ session_start();
 
 // If already logged in, redirect to the appropriate dashboard
 if (!empty($_SESSION['user_role'])) {
-    switch ($_SESSION['user_role']) {
-        case 'admin':    header('Location: admin_dashboard.php');  exit;
-        case 'it_staff': header('Location: staff_dashboard.php');  exit;
-        default:         header('Location: dashboard.php');        exit;
-    }
+    header('Location: ../dashboard/index.php');
+    exit;
 }
 
 $error   = '';
@@ -45,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!array_key_exists($role, $allowedRoles)) {
             $error = 'Invalid role selected. Please choose a valid role.';
         } else {
-            require_once __DIR__ . '/db.php';
+            require_once __DIR__ . '/../config/db.php';
 
             try {
                 // Ensure roles table exists and has rows; query role_id dynamically

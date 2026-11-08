@@ -1,0 +1,23 @@
+# Git ignore for Help Desk System
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor / IDE files
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Uploaded files
+uploads/*
+!uploads/.gitkeep
+
+# Sensitive config or logs
+*.log

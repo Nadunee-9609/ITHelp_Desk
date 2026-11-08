@@ -4,11 +4,8 @@ session_start();
 
 // Already logged in? Redirect.
 if (!empty($_SESSION['user_role'])) {
-    switch ($_SESSION['user_role']) {
-        case 'admin':    header('Location: admin_dashboard.php');  exit;
-        case 'it_staff': header('Location: staff_dashboard.php');  exit;
-        default:         header('Location: dashboard.php');        exit;
-    }
+    header('Location: ../dashboard/index.php');
+    exit;
 }
 
 $error   = '';
@@ -24,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
     } else {
-        require_once __DIR__ . '/db.php';
+        require_once __DIR__ . '/../config/db.php';
 
         $stmt = $pdo->prepare(
             "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, r.role_name
@@ -44,11 +41,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['user_role']  = $user['role_name'];
             $_SESSION['role_id']    = $user['role_id'];
 
-            switch ($user['role_name']) {
-                case 'admin':    header('Location: admin_dashboard.php');  exit;
-                case 'it_staff': header('Location: staff_dashboard.php');  exit;
-                default:         header('Location: dashboard.php');        exit;
-            }
+            header('Location: ../dashboard/index.php');
+            exit;
         } else {
             $error = 'Invalid email, password, or role. Please try again.';
         }

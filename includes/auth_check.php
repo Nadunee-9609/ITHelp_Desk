@@ -1,0 +1,27 @@
+<?php
+// includes/auth_check.php — Authentication Guard
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Check if user is logged in
+if (empty($_SESSION['user_id']) || empty($_SESSION['user_role'])) {
+    // Determine path to auth/login.php dynamically based on depth
+    $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME']));
+    $basePath = '/ITHelp_Desk';
+    if (strpos($scriptDir, '/ITHelp_Desk') !== false) {
+        $loginUrl = $basePath . '/auth/login.php';
+    } else {
+        $loginUrl = '/auth/login.php';
+    }
+    header("Location: $loginUrl");
+    exit;
+}
+
+$currentUser = [
+    'id'        => (int)$_SESSION['user_id'],
+    'full_name' => $_SESSION['full_name'] ?? 'User',
+    'email'     => $_SESSION['user_email'] ?? '',
+    'role'      => $_SESSION['user_role'] ?? 'user',
+    'role_id'   => (int)($_SESSION['role_id'] ?? 3),
+];
