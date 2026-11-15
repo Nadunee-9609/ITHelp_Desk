@@ -183,8 +183,8 @@ if ($userRole === 'user') {
                   </td>
                   <td class="small text-muted"><?= date('M d, Y', strtotime($t['created_date'])) ?></td>
                   <td class="text-center">
-                    <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-3 text-primary fw-semibold" title="View details">
-                      <i class="bi bi-eye me-1"></i> View
+                    <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-dark" title="View details">
+                      <i class="bi bi-eye"></i>
                     </a>
                   </td>
                 </tr>
