@@ -11,6 +11,10 @@ if (!empty($_SESSION['user_role'])) {
 $error   = '';
 $success = '';
 
+if (isset($_GET['reset']) && $_GET['reset'] == '1') {
+    $success = 'Your password has been reset successfully! Please sign in with your new password.';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email    = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
