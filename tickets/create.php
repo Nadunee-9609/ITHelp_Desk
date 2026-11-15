@@ -12,10 +12,10 @@ $userRole = $currentUser['role'];
 
 $alertError = '';
 
-// Fetch Categories
+// Fetch Categories with default priority
 $categories = [];
 try {
-    $catStmt = $pdo->query("SELECT category_id, category_name FROM categories ORDER BY category_name ASC");
+    $catStmt = $pdo->query("SELECT category_id, category_name, COALESCE(default_priority, 'Medium') AS default_priority FROM categories ORDER BY category_name ASC");
     $categories = $catStmt->fetchAll();
 } catch (PDOException $e) {}
 
@@ -131,7 +131,7 @@ require_once __DIR__ . '/../includes/header.php';
         <select class="form-select-custom" id="category_id" name="category_id" required>
           <option value="" disabled selected>Select category</option>
           <?php foreach ($categories as $cat): ?>
-            <option value="<?= $cat['category_id'] ?>">
+            <option value="<?= $cat['category_id'] ?>" data-priority="<?= htmlspecialchars($cat['default_priority']) ?>">
               <?= htmlspecialchars($cat['category_name']) ?>
             </option>
           <?php endforeach; ?>
@@ -206,5 +206,22 @@ require_once __DIR__ . '/../includes/header.php';
 
   </form>
 </div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const categorySelect = document.getElementById('category_id');
+    const prioritySelect = document.getElementById('priority');
+
+    if (categorySelect && prioritySelect) {
+      categorySelect.addEventListener('change', () => {
+        const selectedOption = categorySelect.options[categorySelect.selectedIndex];
+        const defaultPriority = selectedOption.getAttribute('data-priority');
+        if (defaultPriority) {
+          prioritySelect.value = defaultPriority;
+        }
+      });
+    }
+  });
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

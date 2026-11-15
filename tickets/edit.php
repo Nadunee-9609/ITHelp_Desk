@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $alertError = 'Please provide both a subject and description.';
     } else {
         try {
+            $isResolved = in_array($status, ['Resolved', 'Closed']);
             $upStmt = $pdo->prepare(
                 "UPDATE tickets SET 
                     subject = :subject,
@@ -55,7 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     category_id = :category_id,
                     priority = :priority,
                     status = :status,
-                    staff_id = :staff_id
+                    staff_id = :staff_id,
+                    resolved_date = " . ($isResolved ? "COALESCE(resolved_date, NOW())" : "NULL") . "
                  WHERE ticket_id = :id"
             );
             $upStmt->execute([

@@ -16,12 +16,11 @@ $registered = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $fullName        = trim($_POST['full_name'] ?? '');
     $email           = trim($_POST['email'] ?? '');
-    $role            = trim($_POST['role'] ?? '');
     $password        = $_POST['password'] ?? '';
     $confirmPassword = $_POST['confirm_password'] ?? '';
 
     // 1. Validation
-    if (empty($fullName) || empty($email) || empty($role) || empty($password) || empty($confirmPassword)) {
+    if (empty($fullName) || empty($email) || empty($password) || empty($confirmPassword)) {
         $error = 'All fields are required. Please fill in all details.';
     } elseif (mb_strlen($fullName) < 2 || mb_strlen($fullName) > 100) {
         $error = 'Full name must be between 2 and 100 characters.';
@@ -40,65 +39,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($password !== $confirmPassword) {
         $error = 'Password and Confirm Password do not match.';
     } else {
-        // Normalize role key
-        $allowedRoles = [
-            'user'     => 3,
-            'it_staff' => 2,
-            'admin'    => 1
-        ];
+        // Registration is strictly for the Administrator account
+        $roleId = 1; // Admin
+        require_once __DIR__ . '/../config/db.php';
 
-        if (!array_key_exists($role, $allowedRoles)) {
-            $error = 'Invalid role selected. Please choose a valid role.';
-        } else {
-            require_once __DIR__ . '/../config/db.php';
+        // Check for existing email in users table
+        try {
+            $checkStmt = $pdo->prepare("SELECT user_id FROM users WHERE email = :email LIMIT 1");
+            $checkStmt->execute([':email' => $email]);
 
-            try {
-                // Ensure roles table exists and has rows; query role_id dynamically
-                $roleStmt = $pdo->prepare("SELECT role_id FROM roles WHERE role_name = :role_name LIMIT 1");
-                $roleStmt->execute([':role_name' => $role]);
-                $roleRow = $roleStmt->fetch();
+            if ($checkStmt->fetch()) {
+                $error = 'This email address is already registered. Please sign in instead.';
+            } else {
+                // Hash password securely with Bcrypt
+                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-                if ($roleRow && !empty($roleRow['role_id'])) {
-                    $roleId = (int)$roleRow['role_id'];
-                } else {
-                    // Fallback to predefined mapping if not yet inserted in roles table
-                    $roleId = $allowedRoles[$role];
-                    // Also attempt to insert missing role record into roles table
-                    try {
-                        $insertRole = $pdo->prepare("INSERT IGNORE INTO roles (role_id, role_name) VALUES (:id, :name)");
-                        $insertRole->execute([':id' => $roleId, ':name' => $role]);
-                    } catch (Exception $re) {
-                        // Ignore if table has different structure
-                    }
-                }
+                // Insert new Admin user into database
+                $insertSql = "INSERT INTO users (full_name, email, password, role_id, status, created_at)
+                              VALUES (:full_name, :email, :password, 1, 'Active', NOW())";
+                $insertStmt = $pdo->prepare($insertSql);
+                $insertStmt->execute([
+                    ':full_name' => $fullName,
+                    ':email'     => $email,
+                    ':password'  => $hashedPassword
+                ]);
 
-                // Check for existing email in users table
-                $checkStmt = $pdo->prepare("SELECT user_id FROM users WHERE email = :email LIMIT 1");
-                $checkStmt->execute([':email' => $email]);
-
-                if ($checkStmt->fetch()) {
-                    $error = 'This email address is already registered. Please sign in instead.';
-                } else {
-                    // Hash password securely with Bcrypt
-                    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-
-                    // Insert new user into database
-                    $insertSql = "INSERT INTO users (full_name, email, password, role_id, created_at)
-                                  VALUES (:full_name, :email, :password, :role_id, NOW())";
-                    $insertStmt = $pdo->prepare($insertSql);
-                    $insertStmt->execute([
-                        ':full_name' => $fullName,
-                        ':email'     => $email,
-                        ':password'  => $hashedPassword,
-                        ':role_id'   => $roleId
-                    ]);
-
-                    $registered = true;
-                    $success = 'Account created successfully! You can now sign in to your account.';
-                }
-            } catch (PDOException $e) {
-                $error = 'Registration failed due to a database error: ' . $e->getMessage();
+                $registered = true;
+                $success = 'Admin account registered successfully! You can now sign in to your dashboard.';
             }
+        } catch (PDOException $e) {
+            $error = 'Registration failed due to a database error: ' . $e->getMessage();
         }
     }
 }
@@ -621,9 +591,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   ══════════════════════════════════════ -->
   <div class="right-panel">
     <div class="register-card">
-      <h2 class="card-heading">REGISTER</h2>
+      <h2 class="card-heading">ADMIN REGISTRATION</h2>
       <p class="card-subtext">
-        Create your user profile to get started.<br/>
+        Register an Administrator account to manage users, IT staff, categories, and tickets.<br/>
         Already have an account? <a href="login.php">Sign in here</a>.
       </p>
 
@@ -648,10 +618,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <div class="success-actions">
           <a href="login.php" class="btn-goto-login">
-            <i class="bi bi-box-arrow-in-right"></i> Sign In to Your Account
+            <i class="bi bi-box-arrow-in-right"></i> Sign In to Administrator Portal
           </a>
           <a href="register.php" class="mt-2 text-decoration-none" style="font-size: 0.83rem; color: var(--blue-main); font-weight: 500;">
-            <i class="bi bi-person-plus"></i> Register another account
+            <i class="bi bi-person-plus"></i> Register another admin account
           </a>
         </div>
       <?php endif; ?>
@@ -687,7 +657,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               class="form-control"
               id="email"
               name="email"
-              placeholder="e.g. alex@example.com"
+              placeholder="e.g. admin@helpdesk.com"
               value="<?= htmlspecialchars($_POST['email'] ?? '') ?>"
               autocomplete="email"
               required
@@ -697,19 +667,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <span class="field-hint" id="emailHint"></span>
         </div>
 
-        <!-- Role Selection -->
+        <!-- Account Role (Fixed to Administrator) -->
         <div class="form-group-custom">
-          <label class="form-label-custom" for="role">Assign Role</label>
+          <label class="form-label-custom">Account Role</label>
           <div class="input-wrap">
-            <select class="form-select" id="role" name="role" required>
-              <option value="" disabled <?= empty($_POST['role']) ? 'selected' : '' ?>>Select Role (Admin, IT Staff, User)</option>
-              <option value="user"     <?= (($_POST['role'] ?? 'user') === 'user')     ? 'selected' : '' ?>>User (Standard Employee / Client)</option>
-              <option value="it_staff" <?= (($_POST['role'] ?? '') === 'it_staff') ? 'selected' : '' ?>>IT Staff (Support Technician)</option>
-              <option value="admin"    <?= (($_POST['role'] ?? '') === 'admin')    ? 'selected' : '' ?>>Admin (System Administrator)</option>
-            </select>
-            <span class="field-icon"><i class="bi bi-person-badge"></i></span>
+            <input
+              type="text"
+              class="form-control"
+              value="Admin (System Administrator)"
+              disabled
+              style="background: #eef2ff; color: #1e40af; font-weight: 600;"
+            />
+            <span class="field-icon"><i class="bi bi-shield-lock-fill text-primary"></i></span>
           </div>
-          <span class="field-hint" id="roleHint"></span>
+          <small class="text-muted d-block mt-1" style="font-size: 0.74rem;">
+            * This registration is for Administrator accounts. Users and IT Staff are managed inside Admin User Management.
+          </small>
         </div>
 
         <!-- Password -->
@@ -958,16 +931,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (roleSelect) {
-    roleSelect.addEventListener('change', () => {
-      if (!roleSelect.value) {
-        setFieldError(roleSelect, 'roleHint', 'Please select a role.');
-      } else {
-        setFieldError(roleSelect, 'roleHint', '');
-      }
-    });
-  }
-
   // Form submission validation
   if (form) {
     form.addEventListener('submit', (e) => {
@@ -996,14 +959,6 @@ document.addEventListener('DOMContentLoaded', () => {
         isValid = false;
       } else {
         setFieldError(emailInput, 'emailHint', '');
-      }
-
-      // Validate Role
-      if (!roleSelect.value) {
-        setFieldError(roleSelect, 'roleHint', 'Please select a role.');
-        isValid = false;
-      } else {
-        setFieldError(roleSelect, 'roleHint', '');
       }
 
       // Validate Password (same rules as login page)

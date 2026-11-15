@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_once __DIR__ . '/../config/db.php';
 
         $stmt = $pdo->prepare(
-            "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, r.role_name
+            "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, u.status, r.role_name
              FROM users u
              JOIN roles r ON r.role_id = u.role_id
              WHERE u.email = :email AND r.role_name = :role
@@ -34,15 +34,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
-            session_regenerate_id(true);
-            $_SESSION['user_id']    = $user['user_id'];
-            $_SESSION['user_email'] = $user['email'];
-            $_SESSION['full_name']  = $user['full_name'];
-            $_SESSION['user_role']  = $user['role_name'];
-            $_SESSION['role_id']    = $user['role_id'];
+            if (isset($user['status']) && $user['status'] === 'Inactive') {
+                $error = 'Your account has been deactivated by an Administrator. Please contact support.';
+            } else {
+                session_regenerate_id(true);
+                $_SESSION['user_id']    = $user['user_id'];
+                $_SESSION['user_email'] = $user['email'];
+                $_SESSION['full_name']  = $user['full_name'];
+                $_SESSION['user_role']  = $user['role_name'];
+                $_SESSION['role_id']    = $user['role_id'];
 
-            header('Location: ../dashboard/index.php');
-            exit;
+                header('Location: ../dashboard/index.php');
+                exit;
+            }
         } else {
             $error = 'Invalid email, password, or role. Please try again.';
         }

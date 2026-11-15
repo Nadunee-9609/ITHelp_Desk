@@ -55,25 +55,16 @@ $userRole = $_SESSION['user_role'] ?? 'user';
 
     <!-- Navigation Menu -->
     <ul class="sidebar-nav">
+      <!-- Dashboard -->
       <li class="nav-item">
         <a href="<?= $basePath ?>/dashboard/index.php" class="nav-link-custom <?= ($activePage === 'dashboard') ? 'active' : '' ?>">
           <i class="bi bi-house-door"></i>
           <span>Dashboard</span>
         </a>
       </li>
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/tickets/list.php" class="nav-link-custom <?= ($activePage === 'tickets') ? 'active' : '' ?>">
-          <i class="bi bi-ticket-perforated"></i>
-          <span>Tickets</span>
-        </a>
-      </li>
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/categories/index.php" class="nav-link-custom <?= ($activePage === 'categories') ? 'active' : '' ?>">
-          <i class="bi bi-tag"></i>
-          <span>Categories</span>
-        </a>
-      </li>
+
       <?php if (($userRole ?? '') === 'admin'): ?>
+        <!-- User Management (Admin tab) -->
         <li class="nav-item">
           <a href="<?= $basePath ?>/users/index.php" class="nav-link-custom <?= ($activePage === 'users') ? 'active' : '' ?>">
             <i class="bi bi-people"></i>
@@ -81,9 +72,27 @@ $userRole = $_SESSION['user_role'] ?? 'user';
           </a>
         </li>
       <?php endif; ?>
+
+      <!-- Categories -->
       <li class="nav-item">
-        <a href="<?= $basePath ?>/dashboard/index.php#reports" class="nav-link-custom <?= ($activePage === 'reports') ? 'active' : '' ?>">
-          <i class="bi bi-grid"></i>
+        <a href="<?= $basePath ?>/categories/index.php" class="nav-link-custom <?= ($activePage === 'categories') ? 'active' : '' ?>">
+          <i class="bi bi-tag"></i>
+          <span>Categories</span>
+        </a>
+      </li>
+
+      <!-- All Tickets -->
+      <li class="nav-item">
+        <a href="<?= $basePath ?>/tickets/list.php" class="nav-link-custom <?= ($activePage === 'tickets') ? 'active' : '' ?>">
+          <i class="bi bi-ticket-perforated"></i>
+          <span><?= (($userRole ?? '') === 'admin') ? 'All Tickets' : 'Tickets' ?></span>
+        </a>
+      </li>
+
+      <!-- Reports -->
+      <li class="nav-item">
+        <a href="<?= $basePath ?>/dashboard/index.php#reportsSection" class="nav-link-custom <?= ($activePage === 'reports') ? 'active' : '' ?>">
+          <i class="bi bi-bar-chart-line"></i>
           <span>Reports</span>
         </a>
       </li>
