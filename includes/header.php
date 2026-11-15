@@ -38,18 +38,7 @@ $userRole = $_SESSION['user_role'] ?? 'user';
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo-container">
       <a href="<?= $basePath ?>/dashboard/index.php" class="sidebar-logo-card">
-        <div class="sidebar-logo-icon">
-          <svg width="28" height="28" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="32" height="32" rx="6" fill="#f8fafc"/>
-            <path d="M7 8h6v16H7V8z" fill="#ea580c"/>
-            <path d="M15 8h10v4h-3v12h-4V12h-3V8z" fill="#1e3a8a"/>
-          </svg>
-        </div>
-        <div class="sidebar-logo-text">
-          <span class="it-part">IT</span>
-          <span class="help-part">help</span>
-          <span class="desk-part">desk</span>
-        </div>
+        <img src="<?= $basePath ?>/assets/img/logo.png" alt="IT Help Desk" class="sidebar-logo-img" />
       </a>
     </div>
 

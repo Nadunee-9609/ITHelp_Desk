@@ -447,6 +447,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="bubble bubble-sm b1"><i class="bi bi-shield-lock-fill"></i></div>
     <div class="bubble bubble-sm b2"><i class="bi bi-key-fill"></i></div>
 
+    <div class="mb-3 text-center">
+      <img src="../assets/img/logo.png" alt="IT Help Desk Logo" style="max-height: 48px; background: #ffffff; padding: 6px 16px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" />
+    </div>
+
     <h1 class="brand-title">IT Help Desk</h1>
     <p class="brand-desc">
       Account Recovery & Password Assistance. Follow the steps to safely reset your password and regain access to your dashboard.

@@ -53,12 +53,21 @@ body {
 .sidebar-logo-card {
   background: #ffffff;
   border-radius: 8px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   text-decoration: none;
+  overflow: hidden;
+}
+
+.sidebar-logo-img {
+  max-width: 100%;
+  height: auto;
+  max-height: 42px;
+  object-fit: contain;
+  display: block;
 }
 
 .sidebar-logo-icon {

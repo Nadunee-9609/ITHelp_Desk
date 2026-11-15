@@ -515,6 +515,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="bubble bubble-sm b3"><i class="bi bi-envelope-fill"></i></div>
     <div class="bubble bubble-sm b4"><i class="bi bi-chat-dots-fill"></i></div>
 
+    <div class="mb-3 text-center">
+      <img src="../assets/img/logo.png" alt="IT Help Desk Logo" style="max-height: 48px; background: #ffffff; padding: 6px 16px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" />
+    </div>
+
     <h1 class="brand-title">Ticket Support System</h1>
     <p class="brand-desc">
       An IT Help Desk ticketing system helps you convert customer

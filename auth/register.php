@@ -553,6 +553,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="bubble bubble-sm b3"><i class="bi bi-ticket-detailed-fill"></i></div>
     <div class="bubble bubble-sm b4"><i class="bi bi-headset"></i></div>
 
+    <div class="mb-3 text-center position-relative" style="z-index: 2;">
+      <img src="../assets/img/logo.png" alt="IT Help Desk Logo" style="max-height: 48px; background: #ffffff; padding: 6px 16px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" />
+    </div>
+
     <span class="brand-badge"><i class="bi bi-patch-check"></i> IT Help Desk Portal</span>
     <h1 class="brand-title">Create Account</h1>
     <p class="brand-desc">
