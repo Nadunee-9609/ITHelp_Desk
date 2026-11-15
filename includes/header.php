@@ -55,47 +55,75 @@ $userRole = $_SESSION['user_role'] ?? 'user';
 
     <!-- Navigation Menu -->
     <ul class="sidebar-nav">
-      <!-- Dashboard -->
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/dashboard/index.php" class="nav-link-custom <?= ($activePage === 'dashboard') ? 'active' : '' ?>">
-          <i class="bi bi-house-door"></i>
-          <span>Dashboard</span>
-        </a>
-      </li>
-
-      <?php if (($userRole ?? '') === 'admin'): ?>
-        <!-- User Management (Admin tab) -->
+      <?php if (($userRole ?? '') === 'user'): ?>
+        <!-- USER TABS: Dashboard, Submit Ticket, My Tickets, Ticket Details -->
         <li class="nav-item">
-          <a href="<?= $basePath ?>/users/index.php" class="nav-link-custom <?= ($activePage === 'users') ? 'active' : '' ?>">
-            <i class="bi bi-people"></i>
-            <span>User Management</span>
+          <a href="<?= $basePath ?>/dashboard/index.php" class="nav-link-custom <?= ($activePage === 'dashboard') ? 'active' : '' ?>">
+            <i class="bi bi-house-door"></i>
+            <span>Dashboard</span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/tickets/create.php" class="nav-link-custom <?= ($activePage === 'submit_ticket' || $activePage === 'create_ticket') ? 'active' : '' ?>">
+            <i class="bi bi-plus-circle"></i>
+            <span>Submit Ticket</span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/tickets/my_tickets.php" class="nav-link-custom <?= ($activePage === 'my_tickets') ? 'active' : '' ?>">
+            <i class="bi bi-ticket-perforated"></i>
+            <span>My Tickets</span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/tickets/view.php<?= !empty($_SESSION['last_viewed_ticket']) ? '?id=' . (int)$_SESSION['last_viewed_ticket'] : '' ?>" class="nav-link-custom <?= ($activePage === 'ticket_details') ? 'active' : '' ?>">
+            <i class="bi bi-card-text"></i>
+            <span>Ticket Details</span>
+          </a>
+        </li>
+      <?php else: ?>
+        <!-- ADMIN & IT STAFF TABS -->
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/dashboard/index.php" class="nav-link-custom <?= ($activePage === 'dashboard') ? 'active' : '' ?>">
+            <i class="bi bi-house-door"></i>
+            <span>Dashboard</span>
+          </a>
+        </li>
+
+        <?php if (($userRole ?? '') === 'admin'): ?>
+          <!-- User Management (Admin tab) -->
+          <li class="nav-item">
+            <a href="<?= $basePath ?>/users/index.php" class="nav-link-custom <?= ($activePage === 'users') ? 'active' : '' ?>">
+              <i class="bi bi-people"></i>
+              <span>User Management</span>
+            </a>
+          </li>
+        <?php endif; ?>
+
+        <!-- Categories -->
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/categories/index.php" class="nav-link-custom <?= ($activePage === 'categories') ? 'active' : '' ?>">
+            <i class="bi bi-tag"></i>
+            <span>Categories</span>
+          </a>
+        </li>
+
+        <!-- All Tickets -->
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/tickets/list.php" class="nav-link-custom <?= ($activePage === 'tickets') ? 'active' : '' ?>">
+            <i class="bi bi-ticket-perforated"></i>
+            <span><?= (($userRole ?? '') === 'admin') ? 'All Tickets' : 'Tickets' ?></span>
+          </a>
+        </li>
+
+        <!-- Reports -->
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/dashboard/index.php#reportsSection" class="nav-link-custom <?= ($activePage === 'reports') ? 'active' : '' ?>">
+            <i class="bi bi-bar-chart-line"></i>
+            <span>Reports</span>
           </a>
         </li>
       <?php endif; ?>
-
-      <!-- Categories -->
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/categories/index.php" class="nav-link-custom <?= ($activePage === 'categories') ? 'active' : '' ?>">
-          <i class="bi bi-tag"></i>
-          <span>Categories</span>
-        </a>
-      </li>
-
-      <!-- All Tickets -->
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/tickets/list.php" class="nav-link-custom <?= ($activePage === 'tickets') ? 'active' : '' ?>">
-          <i class="bi bi-ticket-perforated"></i>
-          <span><?= (($userRole ?? '') === 'admin') ? 'All Tickets' : 'Tickets' ?></span>
-        </a>
-      </li>
-
-      <!-- Reports -->
-      <li class="nav-item">
-        <a href="<?= $basePath ?>/dashboard/index.php#reportsSection" class="nav-link-custom <?= ($activePage === 'reports') ? 'active' : '' ?>">
-          <i class="bi bi-bar-chart-line"></i>
-          <span>Reports</span>
-        </a>
-      </li>
     </ul>
 
     <!-- Logout -->

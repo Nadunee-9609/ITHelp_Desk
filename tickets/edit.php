@@ -70,6 +70,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':id'          => $ticketId
             ]);
 
+            // Record status change in ticket_history if status changed
+            if ($ticket['status'] !== $status) {
+                try {
+                    $histStmt = $pdo->prepare(
+                        "INSERT INTO ticket_history (ticket_id, old_status, new_status, changed_by, changed_date, notes)
+                         VALUES (:ticket_id, :old_status, :new_status, :changed_by, NOW(), :notes)"
+                    );
+                    $histStmt->execute([
+                        ':ticket_id'   => $ticketId,
+                        ':old_status'  => $ticket['status'],
+                        ':new_status'  => $status,
+                        ':changed_by'  => $currentUser['id'],
+                        ':notes'       => 'Status updated by ' . $currentUser['full_name']
+                    ]);
+                } catch (PDOException $e) {}
+            }
+
             header('Location: list.php?updated=1');
             exit;
         } catch (PDOException $e) {

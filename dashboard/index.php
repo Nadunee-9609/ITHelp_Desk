@@ -1,5 +1,5 @@
 <?php
-// dashboard/index.php — Main Admin & Staff Dashboard
+// dashboard/index.php — Role-Aware Help Desk Dashboard
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
@@ -19,7 +19,189 @@ if (isset($_GET['created']) && $_GET['created'] == '1') {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 1. Fetch System-Wide Ticket Summary Metrics
+// ROLE: USER DASHBOARD DATA
+// ─────────────────────────────────────────────────────────────
+if ($userRole === 'user') {
+    $totalCount   = 0;
+    $openCount    = 0;
+    $pendingCount = 0;
+    $closedCount  = 0;
+
+    try {
+        $userCountsStmt = $pdo->prepare(
+            "SELECT 
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'Open' THEN 1 ELSE 0 END) AS open_tickets,
+                SUM(CASE WHEN status IN ('Assigned', 'In Progress') THEN 1 ELSE 0 END) AS pending_tickets,
+                SUM(CASE WHEN status IN ('Closed', 'Resolved') THEN 1 ELSE 0 END) AS closed_tickets
+             FROM tickets
+             WHERE user_id = :user_id"
+        );
+        $userCountsStmt->execute([':user_id' => $userId]);
+        $countsRow = $userCountsStmt->fetch();
+        if ($countsRow) {
+            $totalCount   = (int)($countsRow['total'] ?? 0);
+            $openCount    = (int)($countsRow['open_tickets'] ?? 0);
+            $pendingCount = (int)($countsRow['pending_tickets'] ?? 0);
+            $closedCount  = (int)($countsRow['closed_tickets'] ?? 0);
+        }
+
+        $recentStmt = $pdo->prepare(
+            "SELECT 
+                t.ticket_id,
+                t.subject,
+                t.description,
+                t.priority,
+                t.status,
+                t.created_date,
+                COALESCE(c.category_name, 'General') AS category_name,
+                COALESCE(s.full_name, 'Unassigned') AS assignee_name
+             FROM tickets t
+             LEFT JOIN categories c ON c.category_id = t.category_id
+             LEFT JOIN users s ON s.user_id = t.staff_id
+             WHERE t.user_id = :user_id
+             ORDER BY t.ticket_id DESC
+             LIMIT 6"
+        );
+        $recentStmt->execute([':user_id' => $userId]);
+        $tickets = $recentStmt->fetchAll();
+    } catch (PDOException $e) {
+        $tickets = [];
+    }
+
+    require_once __DIR__ . '/../includes/header.php';
+    ?>
+
+    <!-- ══════════════════════════════════════════
+         USER DASHBOARD VIEW
+    ══════════════════════════════════════════ -->
+    <h1 class="page-title">Dashboard</h1>
+    <p class="page-subtitle">Welcome back, <?= htmlspecialchars($fullName) ?>. Here is a summary of your support tickets.</p>
+
+    <!-- Alert Messages -->
+    <?php if (!empty($alertSuccess)): ?>
+      <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <?= htmlspecialchars($alertSuccess) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    <?php endif; ?>
+
+    <!-- 1. Summary Cards (Total, Open, Pending, Closed) -->
+    <div class="summary-grid">
+      <div class="stat-box stat-total">
+        <div class="stat-number"><?= $totalCount ?></div>
+        <div class="stat-label">Total</div>
+      </div>
+      <div class="stat-box stat-open">
+        <div class="stat-number"><?= $openCount ?></div>
+        <div class="stat-label">Open</div>
+      </div>
+      <div class="stat-box stat-pending">
+        <div class="stat-number"><?= $pendingCount ?></div>
+        <div class="stat-label">Pending</div>
+      </div>
+      <div class="stat-box stat-closed">
+        <div class="stat-number"><?= $closedCount ?></div>
+        <div class="stat-label">Closed</div>
+      </div>
+    </div>
+
+    <!-- 2. Create New Ticket Button -->
+    <div class="btn-create-wrap">
+      <a href="../tickets/create.php" class="btn-create-ticket text-decoration-none">
+        <i class="bi bi-plus-lg me-1"></i> Create New Ticket
+      </a>
+    </div>
+
+    <!-- 3. Short list of recent tickets -->
+    <div class="dashboard-card p-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="section-heading mb-0 fs-5">Recent Tickets</h2>
+          <small class="text-muted">A quick glance at your latest submitted requests</small>
+        </div>
+        <a href="../tickets/my_tickets.php" class="btn btn-sm btn-outline-primary fw-semibold">
+          View All My Tickets &rarr;
+        </a>
+      </div>
+
+      <div class="tickets-table-container table-responsive">
+        <table class="tickets-table" id="userTicketsTable">
+          <thead>
+            <tr>
+              <th style="width: 110px;">Ticket ID</th>
+              <th>Subject</th>
+              <th style="width: 140px;">Category</th>
+              <th style="width: 120px;">Priority</th>
+              <th style="width: 120px;">Status</th>
+              <th style="width: 130px;">Date</th>
+              <th style="width: 100px;" class="text-center">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php if (empty($tickets)): ?>
+              <tr>
+                <td colspan="7" class="text-center py-5 text-muted">
+                  <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                  You haven't created any support tickets yet.<br/>
+                  <a href="../tickets/create.php" class="btn btn-sm btn-primary mt-3">
+                    <i class="bi bi-plus-lg me-1"></i> Create Your First Ticket
+                  </a>
+                </td>
+              </tr>
+            <?php else: ?>
+              <?php foreach ($tickets as $t): ?>
+                <?php
+                  $formattedId = 'INC-' . str_pad($t['ticket_id'], 4, '0', STR_PAD_LEFT);
+                  $statusText = $t['status'];
+                  $statusSlug = strtolower(str_replace(' ', '-', $statusText));
+                  $priorityText = $t['priority'];
+                  $prioritySlug = strtolower($priorityText);
+                ?>
+                <tr>
+                  <td class="td-id">
+                    <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="text-decoration-none fw-bold">
+                      <?= htmlspecialchars($formattedId) ?>
+                    </a>
+                  </td>
+                  <td class="td-desc">
+                    <div class="fw-semibold text-truncate" style="max-width: 280px;" title="<?= htmlspecialchars($t['subject']) ?>">
+                      <?= htmlspecialchars($t['subject']) ?>
+                    </div>
+                  </td>
+                  <td class="td-category"><?= htmlspecialchars($t['category_name']) ?></td>
+                  <td>
+                    <span class="priority-badge priority-<?= htmlspecialchars($prioritySlug) ?>">
+                      <?= htmlspecialchars($priorityText) ?>
+                    </span>
+                  </td>
+                  <td>
+                    <span class="status-badge status-<?= htmlspecialchars($statusSlug) ?>">
+                      <?= htmlspecialchars($statusText) ?>
+                    </span>
+                  </td>
+                  <td class="small text-muted"><?= date('M d, Y', strtotime($t['created_date'])) ?></td>
+                  <td class="text-center">
+                    <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-3 text-primary fw-semibold" title="View details">
+                      <i class="bi bi-eye me-1"></i> View
+                    </a>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <?php
+    require_once __DIR__ . '/../includes/footer.php';
+    exit;
+}
+
+// ─────────────────────────────────────────────────────────────
+// ROLE: ADMIN & IT STAFF DASHBOARD
 // ─────────────────────────────────────────────────────────────
 $totalCount   = 0;
 $openCount    = 0;
@@ -44,7 +226,6 @@ try {
         $closedCount  = (int)($countsRow['closed_tickets'] ?? 0);
     }
 
-    // Average resolution time for resolved or closed tickets
     $avgStmt = $pdo->query(
         "SELECT AVG(TIMESTAMPDIFF(MINUTE, created_date, resolved_date)) AS avg_minutes
          FROM tickets
@@ -67,20 +248,15 @@ try {
     $avgResolutionText = '3.2 hrs';
 }
 
-// ─────────────────────────────────────────────────────────────
-// 2. Fetch Chart Data: Ticket Trends Over Time (Last 6 Months)
-// ─────────────────────────────────────────────────────────────
+// Chart Data: Trends
 $trendLabels = [];
 $trendData   = [];
-
-// Initialize last 6 months
 for ($i = 5; $i >= 0; $i--) {
     $mKey = date('Y-m', strtotime("-$i months"));
     $mLabel = date('M Y', strtotime("-$i months"));
     $trendLabels[$mKey] = $mLabel;
     $trendData[$mKey] = 0;
 }
-
 try {
     $trendStmt = $pdo->query(
         "SELECT DATE_FORMAT(created_date, '%Y-%m') AS ym, COUNT(*) AS count
@@ -103,13 +279,10 @@ try {
 $chartTrendLabelsJson = json_encode(array_values($trendLabels));
 $chartTrendDataJson   = json_encode(array_values($trendData));
 
-// ─────────────────────────────────────────────────────────────
-// 3. Fetch Chart Data: Staff Performance (Tickets Resolved by Staff)
-// ─────────────────────────────────────────────────────────────
+// Chart Data: Staff Performance
 $staffNames = [];
 $staffResolved = [];
 $staffPending = [];
-
 try {
     $staffStmt = $pdo->query(
         "SELECT u.full_name,
@@ -140,9 +313,7 @@ $chartStaffLabelsJson   = json_encode($staffNames);
 $chartStaffResolvedJson = json_encode($staffResolved);
 $chartStaffPendingJson  = json_encode($staffPending);
 
-// ─────────────────────────────────────────────────────────────
-// 4. Fetch Recent Tickets List
-// ─────────────────────────────────────────────────────────────
+// Admin Recent Tickets
 $tickets = [];
 try {
     $listStmt = $pdo->query(
@@ -160,7 +331,8 @@ try {
          LEFT JOIN users u ON u.user_id = t.user_id
          LEFT JOIN categories c ON c.category_id = t.category_id
          LEFT JOIN users s ON s.user_id = t.staff_id
-         ORDER BY t.ticket_id DESC"
+         ORDER BY t.ticket_id DESC
+         LIMIT 8"
     );
     $tickets = $listStmt->fetchAll();
 } catch (PDOException $e) {
@@ -194,7 +366,6 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- ── SYSTEM-WIDE METRIC CARDS ── -->
 <div class="row g-3 mb-4">
-  <!-- Total Tickets Card -->
   <div class="col-12 col-sm-6 col-xl-4">
     <div class="card border-0 shadow-sm rounded-3 h-100 p-3" style="background: linear-gradient(135deg, #ffffff 0%, #f4f7ff 100%); border-left: 5px solid #2563eb !important;">
       <div class="d-flex align-items-center justify-content-between">
@@ -210,7 +381,6 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
   </div>
 
-  <!-- Open Tickets Card -->
   <div class="col-12 col-sm-6 col-xl-4">
     <div class="card border-0 shadow-sm rounded-3 h-100 p-3" style="background: linear-gradient(135deg, #ffffff 0%, #fffbf0 100%); border-left: 5px solid #f59e0b !important;">
       <div class="d-flex align-items-center justify-content-between">
@@ -226,7 +396,6 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
   </div>
 
-  <!-- Average Resolution Time Card -->
   <div class="col-12 col-sm-12 col-xl-4">
     <div class="card border-0 shadow-sm rounded-3 h-100 p-3" style="background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%); border-left: 5px solid #10b981 !important;">
       <div class="d-flex align-items-center justify-content-between">
@@ -243,9 +412,8 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- ── CHARTS SECTION (Ticket Trends & Staff Performance) ── -->
+<!-- ── CHARTS SECTION (Admin only) ── -->
 <div class="row g-3 mb-4" id="reportsSection">
-  <!-- Chart 1: Ticket Trends Over Time -->
   <div class="col-12 col-lg-7">
     <div class="dashboard-card h-100 p-4">
       <div class="d-flex justify-content-between align-items-center mb-3">
@@ -261,7 +429,6 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
   </div>
 
-  <!-- Chart 2: Staff Performance -->
   <div class="col-12 col-lg-5">
     <div class="dashboard-card h-100 p-4">
       <div class="d-flex justify-content-between align-items-center mb-3">
@@ -278,7 +445,7 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- ── RECENT TICKETS SECTION ── -->
+<!-- ── RECENT TICKETS (Admin view) ── -->
 <div class="dashboard-card p-4">
   <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
@@ -299,7 +466,7 @@ require_once __DIR__ . '/../includes/header.php';
           <th style="width: 120px;">Status</th>
           <th style="width: 100px;">Priority</th>
           <th style="width: 130px;">Assignee</th>
-          <th style="width: 100px;">Actions</th>
+          <th style="width: 100px;" class="text-center">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -307,7 +474,7 @@ require_once __DIR__ . '/../includes/header.php';
           <tr>
             <td colspan="8" class="text-center py-4 text-muted">
               <i class="bi bi-inbox fs-3 d-block mb-2"></i>
-              No tickets found. Click "Create New Ticket" to report your first issue.
+              No tickets found.
             </td>
           </tr>
         <?php else: ?>
@@ -341,15 +508,15 @@ require_once __DIR__ . '/../includes/header.php';
                 </span>
               </td>
               <td class="td-assignee"><?= htmlspecialchars($t['assignee_name']) ?></td>
-              <td>
-                <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2" title="View details">
-                  <i class="bi bi-eye"></i>
-                </a>
-                <?php if (in_array($userRole, ['admin', 'it_staff'])): ?>
-                  <a href="../tickets/delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-sm btn-light border py-1 px-2 text-danger ms-1" title="Delete ticket" onclick="return confirm('Are you sure you want to delete this ticket?');">
-                    <i class="bi bi-trash"></i>
+              <td class="text-center text-nowrap">
+                <div class="action-btn-group" role="group" aria-label="Ticket actions">
+                  <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="action-btn action-view" title="View details">
+                    <i class="bi bi-eye"></i>
                   </a>
-                <?php endif; ?>
+                  <a href="../tickets/edit.php?id=<?= $t['ticket_id'] ?>" class="action-btn action-edit" title="Edit ticket">
+                    <i class="bi bi-pencil"></i>
+                  </a>
+                </div>
               </td>
             </tr>
           <?php endforeach; ?>
@@ -359,11 +526,37 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 </div><!-- /.dashboard-card -->
 
+<style>
+  /* Compact joined action buttons (View / Edit) */
+  .action-btn-group {
+    display: inline-flex;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #f8f9fa;
+  }
+  .action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 30px;
+    font-size: 0.95rem;
+    text-decoration: none;
+    background: #f8f9fa;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .action-btn + .action-btn { border-left: 1px solid #dee2e6; }
+  .action-view { color: #212529; }
+  .action-edit { color: #2563eb; }
+  .action-btn:hover { background: #e9ecef; }
+  .action-edit:hover { color: #1d4ed8; }
+</style>
+
 <!-- Chart.js CDN -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
-    // 1. Ticket Trends Chart (Smooth Line Chart with Gradient Fill)
     const trendCtx = document.getElementById('trendChart');
     if (trendCtx) {
       const trendLabels = <?= $chartTrendLabelsJson ?>;
@@ -419,7 +612,6 @@ require_once __DIR__ . '/../includes/header.php';
       });
     }
 
-    // 2. Staff Performance Chart (Grouped Bar Chart)
     const staffCtx = document.getElementById('staffChart');
     if (staffCtx) {
       const staffLabels   = <?= $chartStaffLabelsJson ?>;

@@ -4,6 +4,10 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
 $userRole  = $currentUser['role'] ?? 'user';
+if ($userRole === 'user') {
+    header('Location: my_tickets.php');
+    exit;
+}
 $isAdmin   = ($userRole === 'admin');
 $canDelete = in_array($userRole, ['admin', 'it_staff']);
 
