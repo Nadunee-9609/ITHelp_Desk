@@ -1,15 +1,15 @@
 <?php
-// dashboard/index.php — Role-Aware Help Desk Dashboard
+// dashboard/index.php — Role-Aware Help Desk Dashboard (User, IT Staff, Admin)
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
 $pageTitle  = 'Dashboard';
 $activePage = 'dashboard';
 
-$userId   = $currentUser['id'];
+$userId   = (int)$currentUser['id'];
 $fullName = $currentUser['full_name'];
 $email    = $currentUser['email'];
-$userRole = $currentUser['role'];
+$userRole = $currentUser['role'] ?? 'user';
 
 $alertSuccess = '';
 $alertError   = '';
@@ -18,9 +18,9 @@ if (isset($_GET['created']) && $_GET['created'] == '1') {
     $alertSuccess = 'Your new support ticket has been submitted successfully!';
 }
 
-// ─────────────────────────────────────────────────────────────
-// ROLE: USER DASHBOARD DATA
-// ─────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════
+// ROLE 1: USER DASHBOARD
+// ═════════════════════════════════════════════════════════════
 if ($userRole === 'user') {
     $totalCount   = 0;
     $openCount    = 0;
@@ -71,14 +71,9 @@ if ($userRole === 'user') {
 
     require_once __DIR__ . '/../includes/header.php';
     ?>
-
-    <!-- ══════════════════════════════════════════
-         USER DASHBOARD VIEW
-    ══════════════════════════════════════════ -->
     <h1 class="page-title">Dashboard</h1>
     <p class="page-subtitle">Welcome back, <?= htmlspecialchars($fullName) ?>. Here is a summary of your support tickets.</p>
 
-    <!-- Alert Messages -->
     <?php if (!empty($alertSuccess)): ?>
       <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
         <i class="bi bi-check-circle-fill me-2"></i>
@@ -87,7 +82,7 @@ if ($userRole === 'user') {
       </div>
     <?php endif; ?>
 
-    <!-- 1. Summary Cards (Total, Open, Pending, Closed) -->
+    <!-- Summary Cards (Total, Open, Pending, Closed) -->
     <div class="summary-grid">
       <div class="stat-box stat-total">
         <div class="stat-number"><?= $totalCount ?></div>
@@ -107,14 +102,7 @@ if ($userRole === 'user') {
       </div>
     </div>
 
-    <!-- 2. Create New Ticket Button -->
-    <div class="btn-create-wrap">
-      <a href="../tickets/create.php" class="btn-create-ticket text-decoration-none">
-        <i class="bi bi-plus-lg me-1"></i> Create New Ticket
-      </a>
-    </div>
-
-    <!-- 3. Short list of recent tickets -->
+    <!-- Short List of Recent Tickets -->
     <div class="dashboard-card p-4">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
@@ -145,9 +133,7 @@ if ($userRole === 'user') {
                 <td colspan="7" class="text-center py-5 text-muted">
                   <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                   You haven't created any support tickets yet.<br/>
-                  <a href="../tickets/create.php" class="btn btn-sm btn-primary mt-3">
-                    <i class="bi bi-plus-lg me-1"></i> Create Your First Ticket
-                  </a>
+
                 </td>
               </tr>
             <?php else: ?>
@@ -194,15 +180,360 @@ if ($userRole === 'user') {
         </table>
       </div>
     </div>
-
     <?php
     require_once __DIR__ . '/../includes/footer.php';
     exit;
 }
 
-// ─────────────────────────────────────────────────────────────
-// ROLE: ADMIN & IT STAFF DASHBOARD
-// ─────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════
+// ROLE 2: IT STAFF DASHBOARD
+// ═════════════════════════════════════════════════════════════
+elseif ($userRole === 'it_staff') {
+    // 1. Cards: Total, Open, In Progress, Resolved
+    $totalCount      = 0;
+    $openCount       = 0;
+    $inProgressCount = 0;
+    $resolvedCount   = 0;
+
+    try {
+        $stCounts = $pdo->query(
+            "SELECT 
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'Open' THEN 1 ELSE 0 END) AS open_count,
+                SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress_count,
+                SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved_count
+             FROM tickets"
+        )->fetch();
+        if ($stCounts) {
+            $totalCount      = (int)($stCounts['total'] ?? 0);
+            $openCount       = (int)($stCounts['open_count'] ?? 0);
+            $inProgressCount = (int)($stCounts['in_progress_count'] ?? 0);
+            $resolvedCount   = (int)($stCounts['resolved_count'] ?? 0);
+        }
+    } catch (PDOException $e) {}
+
+    // 2. Workload overview showing tickets per staff member
+    $staffWorkload = [];
+    try {
+        $wlStmt = $pdo->query(
+            "SELECT 
+                u.user_id,
+                u.full_name,
+                u.email,
+                r.role_name,
+                COUNT(t.ticket_id) AS total_assigned,
+                SUM(CASE WHEN t.status IN ('Assigned', 'In Progress') THEN 1 ELSE 0 END) AS active_tickets,
+                SUM(CASE WHEN t.status IN ('Resolved', 'Closed') THEN 1 ELSE 0 END) AS resolved_tickets
+             FROM users u
+             JOIN roles r ON r.role_id = u.role_id
+             LEFT JOIN tickets t ON t.staff_id = u.user_id
+             WHERE r.role_name IN ('it_staff', 'admin')
+             GROUP BY u.user_id, u.full_name, u.email, r.role_name
+             ORDER BY active_tickets DESC, total_assigned DESC"
+        );
+        $staffWorkload = $wlStmt->fetchAll();
+    } catch (PDOException $e) {}
+
+    // 3. Charts: Volume by Category
+    $catLabels = [];
+    $catCounts = [];
+    try {
+        $catStmt = $pdo->query(
+            "SELECT c.category_name, COUNT(t.ticket_id) AS count
+             FROM categories c
+             LEFT JOIN tickets t ON t.category_id = c.category_id
+             GROUP BY c.category_id, c.category_name
+             ORDER BY count DESC"
+        );
+        while ($r = $catStmt->fetch()) {
+            $catLabels[] = $r['category_name'];
+            $catCounts[] = (int)$r['count'];
+        }
+    } catch (PDOException $e) {}
+
+    // Chart: Volume by Priority
+    $prioLabels = ['High', 'Medium', 'Low'];
+    $prioCounts = [0, 0, 0];
+    try {
+        $prioStmt = $pdo->query(
+            "SELECT priority, COUNT(*) AS count
+             FROM tickets
+             GROUP BY priority"
+        );
+        while ($r = $prioStmt->fetch()) {
+            $p = $r['priority'];
+            if ($p === 'High')   $prioCounts[0] = (int)$r['count'];
+            if ($p === 'Medium') $prioCounts[1] = (int)$r['count'];
+            if ($p === 'Low')    $prioCounts[2] = (int)$r['count'];
+        }
+    } catch (PDOException $e) {}
+
+    $chartCatLabelsJson   = json_encode($catLabels);
+    $chartCatCountsJson   = json_encode($catCounts);
+    $chartPrioLabelsJson  = json_encode($prioLabels);
+    $chartPrioCountsJson  = json_encode($prioCounts);
+
+    require_once __DIR__ . '/../includes/header.php';
+    ?>
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h1 class="page-title mb-1">IT Staff Dashboard</h1>
+        <p class="page-subtitle mb-0">System tickets queue, staff workload overview, and priority distribution.</p>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="../tickets/pending.php" class="btn btn-warning text-dark fw-semibold px-3 py-2">
+          <i class="bi bi-hourglass-split me-1"></i> View Pending Queue
+        </a>
+        <a href="../tickets/assigned.php" class="btn btn-primary fw-semibold px-3 py-2">
+          <i class="bi bi-person-workspace me-1"></i> My Assigned Tickets
+        </a>
+      </div>
+    </div>
+
+    <!-- 1. Cards: Total, Open, In Progress, Resolved -->
+    <div class="row g-3 mb-4">
+      <!-- Total -->
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-left: 5px solid #2563eb !important; background: #ffffff;">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <span class="text-uppercase fw-bold text-muted small">Total</span>
+              <h2 class="fw-bold my-1 text-dark" style="font-size: 2.1rem;"><?= number_format($totalCount) ?></h2>
+              <span class="small text-muted"><i class="bi bi-collection text-primary me-1"></i> All system tickets</span>
+            </div>
+            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px; background: rgba(37, 99, 235, 0.12); color: #2563eb; font-size: 1.4rem;">
+              <i class="bi bi-ticket-perforated-fill"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Open -->
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-left: 5px solid #ef4444 !important; background: #ffffff;">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <span class="text-uppercase fw-bold text-muted small">Open</span>
+              <h2 class="fw-bold my-1 text-danger" style="font-size: 2.1rem;"><?= number_format($openCount) ?></h2>
+              <span class="small text-muted"><i class="bi bi-exclamation-circle text-danger me-1"></i> Awaiting assignment</span>
+            </div>
+            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px; background: rgba(239, 68, 68, 0.12); color: #ef4444; font-size: 1.4rem;">
+              <i class="bi bi-clock-history"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- In Progress -->
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-left: 5px solid #f59e0b !important; background: #ffffff;">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <span class="text-uppercase fw-bold text-muted small">In Progress</span>
+              <h2 class="fw-bold my-1 text-warning" style="font-size: 2.1rem;"><?= number_format($inProgressCount) ?></h2>
+              <span class="small text-muted"><i class="bi bi-gear-wide-connected text-warning me-1"></i> Under investigation</span>
+            </div>
+            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px; background: rgba(245, 158, 11, 0.12); color: #f59e0b; font-size: 1.4rem;">
+              <i class="bi bi-tools"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resolved -->
+      <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-left: 5px solid #10b981 !important; background: #ffffff;">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <span class="text-uppercase fw-bold text-muted small">Resolved</span>
+              <h2 class="fw-bold my-1 text-success" style="font-size: 2.1rem;"><?= number_format($resolvedCount) ?></h2>
+              <span class="small text-muted"><i class="bi bi-check2-circle text-success me-1"></i> Successfully resolved</span>
+            </div>
+            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px; background: rgba(16, 185, 129, 0.12); color: #10b981; font-size: 1.4rem;">
+              <i class="bi bi-patch-check-fill"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Charts: Ticket Volume by Category & Priority -->
+    <div class="row g-3 mb-4">
+      <!-- Volume by Category -->
+      <div class="col-12 col-lg-7">
+        <div class="dashboard-card h-100 p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <h3 class="section-heading mb-0 fs-5"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Ticket Volume by Category</h3>
+              <small class="text-muted">Distribution of technical requests across service areas</small>
+            </div>
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Category</span>
+          </div>
+          <div style="height: 270px; position: relative;">
+            <canvas id="categoryChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Volume by Priority -->
+      <div class="col-12 col-lg-5">
+        <div class="dashboard-card h-100 p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <h3 class="section-heading mb-0 fs-5"><i class="bi bi-bar-chart-fill text-warning me-2"></i>Ticket Volume by Priority</h3>
+              <small class="text-muted">Breakdown of urgency levels</small>
+            </div>
+            <span class="badge bg-warning-subtle text-dark border border-warning-subtle">Priority</span>
+          </div>
+          <div style="height: 270px; position: relative;">
+            <canvas id="priorityChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Workload Overview Showing Tickets per Staff Member -->
+    <div class="dashboard-card p-4 mb-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="section-heading mb-0 fs-5"><i class="bi bi-people-fill text-primary me-2"></i>Staff Workload Overview</h2>
+          <small class="text-muted">Assigned, active, and resolved tickets distribution among IT staff</small>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="tickets-table">
+          <thead>
+            <tr>
+              <th>Staff Member</th>
+              <th>Role</th>
+              <th style="width: 140px;" class="text-center">Active (Assigned/In Progress)</th>
+              <th style="width: 130px;" class="text-center">Resolved</th>
+              <th style="width: 130px;" class="text-center">Total Handled</th>
+              <th style="width: 200px;">Workload Capacity</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php if (empty($staffWorkload)): ?>
+              <tr><td colspan="6" class="text-center py-4 text-muted">No staff members found.</td></tr>
+            <?php else: ?>
+              <?php foreach ($staffWorkload as $sw): ?>
+                <?php
+                  $isMe = ($sw['user_id'] == $userId);
+                  $active = (int)$sw['active_tickets'];
+                  $resolved = (int)$sw['resolved_tickets'];
+                  $tot = (int)$sw['total_assigned'];
+                  $pct = min(100, $active * 20); // 5 tickets = 100% capacity indicator
+                  $barColor = ($active >= 4) ? '#ef4444' : (($active >= 2) ? '#f59e0b' : '#10b981');
+                ?>
+                <tr>
+                  <td>
+                    <div class="fw-bold text-dark d-flex align-items-center gap-2">
+                      <?= htmlspecialchars($sw['full_name']) ?>
+                      <?php if ($isMe): ?>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">You</span>
+                      <?php endif; ?>
+                    </div>
+                    <small class="text-muted"><?= htmlspecialchars($sw['email']) ?></small>
+                  </td>
+                  <td>
+                    <span class="badge <?= ($sw['role_name'] === 'admin') ? 'bg-danger text-white' : 'bg-primary text-white' ?> text-uppercase" style="font-size: 0.7rem;">
+                      <?= ($sw['role_name'] === 'admin') ? 'Admin' : 'IT Staff' ?>
+                    </span>
+                  </td>
+                  <td class="text-center">
+                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-3 py-1 fw-bold fs-6">
+                      <?= $active ?>
+                    </span>
+                  </td>
+                  <td class="text-center">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-1 fw-bold fs-6">
+                      <?= $resolved ?>
+                    </span>
+                  </td>
+                  <td class="text-center fw-bold text-dark fs-6"><?= $tot ?></td>
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      <div class="progress flex-grow-1" style="height: 7px;">
+                        <div class="progress-bar" role="progressbar" style="width: <?= $pct ?>%; background-color: <?= $barColor ?>;"></div>
+                      </div>
+                      <small class="text-muted fw-semibold" style="width: 32px;"><?= $pct ?>%</small>
+                    </div>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Chart.js Script for IT Staff Dashboard -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        // Category Chart (Bar Chart)
+        const catCtx = document.getElementById('categoryChart');
+        if (catCtx) {
+          new Chart(catCtx, {
+            type: 'bar',
+            data: {
+              labels: <?= $chartCatLabelsJson ?>,
+              datasets: [{
+                label: 'Tickets',
+                data: <?= $chartCatCountsJson ?>,
+                backgroundColor: '#3b82f6',
+                borderRadius: 6,
+                barThickness: 24
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                y: { beginAtZero: true, ticks: { precision: 0 } },
+                x: { grid: { display: false } }
+              }
+            }
+          });
+        }
+
+        // Priority Chart (Doughnut Chart)
+        const prioCtx = document.getElementById('priorityChart');
+        if (prioCtx) {
+          new Chart(prioCtx, {
+            type: 'doughnut',
+            data: {
+              labels: <?= $chartPrioLabelsJson ?>,
+              datasets: [{
+                data: <?= $chartPrioCountsJson ?>,
+                backgroundColor: ['#ef4444', '#f59e0b', '#10b981'],
+                borderWidth: 2,
+                borderColor: '#ffffff'
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { position: 'bottom' }
+              },
+              cutout: '65%'
+            }
+          });
+        }
+      });
+    </script>
+    <?php
+    require_once __DIR__ . '/../includes/footer.php';
+    exit;
+}
+
+// ═════════════════════════════════════════════════════════════
+// ROLE 3: ADMIN DASHBOARD
+// ═════════════════════════════════════════════════════════════
 $totalCount   = 0;
 $openCount    = 0;
 $pendingCount = 0;
@@ -347,11 +678,6 @@ require_once __DIR__ . '/../includes/header.php';
   <div>
     <h1 class="page-title mb-1">Admin Dashboard</h1>
     <p class="page-subtitle mb-0">System-wide real-time metrics, analytics trends, and staff performance overview.</p>
-  </div>
-  <div>
-    <a href="../tickets/create.php" class="btn btn-primary fw-semibold px-4 py-2">
-      <i class="bi bi-plus-lg me-1"></i> Create New Ticket
-    </a>
   </div>
 </div>
 
@@ -509,11 +835,11 @@ require_once __DIR__ . '/../includes/header.php';
               </td>
               <td class="td-assignee"><?= htmlspecialchars($t['assignee_name']) ?></td>
               <td class="text-center text-nowrap">
-                <div class="action-btn-group" role="group" aria-label="Ticket actions">
-                  <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="action-btn action-view" title="View details">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Ticket actions">
+                  <a href="../tickets/view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2" title="View details">
                     <i class="bi bi-eye"></i>
                   </a>
-                  <a href="../tickets/edit.php?id=<?= $t['ticket_id'] ?>" class="action-btn action-edit" title="Edit ticket">
+                  <a href="../tickets/edit.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-primary" title="Edit ticket">
                     <i class="bi bi-pencil"></i>
                   </a>
                 </div>
@@ -524,36 +850,10 @@ require_once __DIR__ . '/../includes/header.php';
       </tbody>
     </table>
   </div>
-</div><!-- /.dashboard-card -->
+</div>
 
-<style>
-  /* Compact joined action buttons (View / Edit) */
-  .action-btn-group {
-    display: inline-flex;
-    border: 1px solid #dee2e6;
-    border-radius: 6px;
-    overflow: hidden;
-    background: #f8f9fa;
-  }
-  .action-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 30px;
-    font-size: 0.95rem;
-    text-decoration: none;
-    background: #f8f9fa;
-    transition: background 0.2s ease, color 0.2s ease;
-  }
-  .action-btn + .action-btn { border-left: 1px solid #dee2e6; }
-  .action-view { color: #212529; }
-  .action-edit { color: #2563eb; }
-  .action-btn:hover { background: #e9ecef; }
-  .action-edit:hover { color: #1d4ed8; }
-</style>
 
-<!-- Chart.js CDN -->
+
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -588,25 +888,10 @@ require_once __DIR__ . '/../includes/header.php';
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              padding: 10,
-              backgroundColor: '#1e293b',
-              titleFont: { family: 'Inter', weight: 'bold' },
-              bodyFont: { family: 'Inter' }
-            }
-          },
+          plugins: { legend: { display: false } },
           scales: {
-            y: {
-              beginAtZero: true,
-              ticks: { precision: 0, font: { family: 'Inter', size: 11 } },
-              grid: { color: 'rgba(0, 0, 0, 0.05)' }
-            },
-            x: {
-              ticks: { font: { family: 'Inter', size: 11 } },
-              grid: { display: false }
-            }
+            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: { grid: { display: false } }
           }
         }
       });
@@ -645,27 +930,12 @@ require_once __DIR__ . '/../includes/header.php';
           plugins: {
             legend: {
               position: 'top',
-              labels: {
-                boxWidth: 12,
-                font: { family: 'Inter', size: 11 }
-              }
-            },
-            tooltip: {
-              backgroundColor: '#1e293b',
-              titleFont: { family: 'Inter', weight: 'bold' },
-              bodyFont: { family: 'Inter' }
+              labels: { boxWidth: 12 }
             }
           },
           scales: {
-            y: {
-              beginAtZero: true,
-              ticks: { precision: 0, font: { family: 'Inter', size: 11 } },
-              grid: { color: 'rgba(0, 0, 0, 0.05)' }
-            },
-            x: {
-              ticks: { font: { family: 'Inter', size: 11 } },
-              grid: { display: false }
-            }
+            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: { grid: { display: false } }
           }
         }
       });

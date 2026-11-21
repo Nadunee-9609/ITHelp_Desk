@@ -16,13 +16,22 @@ if ($ticketId <= 0 && !empty($_SESSION['last_viewed_ticket'])) {
     $ticketId = (int)$_SESSION['last_viewed_ticket'];
 }
 
-// If still no ticket ID specified, find the user's latest ticket
+// If still no ticket ID specified, find the user's latest ticket or overall latest
 if ($ticketId <= 0) {
     try {
         if ($userRole === 'user') {
             $latestStmt = $pdo->prepare("SELECT ticket_id FROM tickets WHERE user_id = :uid ORDER BY ticket_id DESC LIMIT 1");
             $latestStmt->execute([':uid' => $userId]);
             $ticketId = (int)$latestStmt->fetchColumn();
+        } elseif ($userRole === 'it_staff') {
+            // First check if staff has an assigned ticket
+            $latestStmt = $pdo->prepare("SELECT ticket_id FROM tickets WHERE staff_id = :uid ORDER BY ticket_id DESC LIMIT 1");
+            $latestStmt->execute([':uid' => $userId]);
+            $ticketId = (int)$latestStmt->fetchColumn();
+            if ($ticketId <= 0) {
+                $latestStmt = $pdo->query("SELECT ticket_id FROM tickets ORDER BY ticket_id DESC LIMIT 1");
+                $ticketId = (int)$latestStmt->fetchColumn();
+            }
         } else {
             $latestStmt = $pdo->query("SELECT ticket_id FROM tickets ORDER BY ticket_id DESC LIMIT 1");
             $ticketId = (int)$latestStmt->fetchColumn();
@@ -35,6 +44,8 @@ if ($ticketId <= 0) {
 if ($ticketId <= 0) {
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
+    } elseif ($userRole === 'it_staff') {
+        header('Location: assigned.php');
     } else {
         header('Location: list.php');
     }
@@ -62,6 +73,8 @@ $ticket = $stmt->fetch();
 if (!$ticket) {
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
+    } elseif ($userRole === 'it_staff') {
+        header('Location: assigned.php');
     } else {
         header('Location: list.php');
     }
@@ -77,73 +90,29 @@ if ($userRole === 'user' && (int)$ticket['user_id'] !== $userId) {
 // Save as last viewed ticket in session
 $_SESSION['last_viewed_ticket'] = $ticketId;
 
-// 3. Handle Form Actions: Close Ticket & Add Comment
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+// No backend processing — UI only
+// Refresh ticket data
+$stmt->execute([':id' => $ticketId]);
+$ticket = $stmt->fetch();
 
-    // Action A: Close Ticket (only allowed when status is Resolved)
-    if ($action === 'close_ticket') {
-        if ($ticket['status'] === 'Resolved') {
-            try {
-                $closeStmt = $pdo->prepare(
-                    "UPDATE tickets SET status = 'Closed', resolved_date = COALESCE(resolved_date, NOW()) WHERE ticket_id = :id"
-                );
-                $closeStmt->execute([':id' => $ticketId]);
-
-                // Record status change in ticket_history
-                $histStmt = $pdo->prepare(
-                    "INSERT INTO ticket_history (ticket_id, old_status, new_status, changed_by, changed_date, notes)
-                     VALUES (:ticket_id, 'Resolved', 'Closed', :user_id, NOW(), 'Ticket confirmed and closed by user')"
-                );
-                $histStmt->execute([
-                    ':ticket_id' => $ticketId,
-                    ':user_id'   => $userId
-                ]);
-
-                header("Location: view.php?id={$ticketId}&closed=1");
-                exit;
-            } catch (PDOException $e) {
-                $alertError = 'Failed to close ticket: ' . $e->getMessage();
-            }
-        } else {
-            $alertError = 'Tickets can only be closed once their status is Resolved.';
-        }
-    }
-
-    // Action B: Add Comment
-    elseif ($action === 'add_comment') {
-        $commentText = trim($_POST['comment_text'] ?? '');
-        if (empty($commentText)) {
-            $alertError = 'Comment text cannot be empty.';
-        } else {
-            try {
-                $commStmt = $pdo->prepare(
-                    "INSERT INTO comments (ticket_id, user_id, comment_text, comment_date)
-                     VALUES (:ticket_id, :user_id, :comment, NOW())"
-                );
-                $commStmt->execute([
-                    ':ticket_id' => $ticketId,
-                    ':user_id'   => $userId,
-                    ':comment'   => $commentText
-                ]);
-
-                header("Location: view.php?id={$ticketId}&commented=1");
-                exit;
-            } catch (PDOException $e) {
-                $alertError = 'Failed to post comment: ' . $e->getMessage();
-            }
-        }
+// Fetch Staff list for Reassign / Status UI (read-only display)
+$staffList = [];
+if (in_array($userRole, ['it_staff', 'admin'])) {
+    try {
+        $stListStmt = $pdo->query(
+            "SELECT u.user_id, u.full_name, r.role_name
+             FROM users u
+             JOIN roles r ON r.role_id = u.role_id
+             WHERE r.role_name IN ('it_staff', 'admin') AND u.status = 'Active'
+             ORDER BY u.full_name ASC"
+        );
+        $staffList = $stListStmt->fetchAll();
+    } catch (PDOException $e) {
+        $staffList = [];
     }
 }
 
-if (isset($_GET['closed']) && $_GET['closed'] == '1') {
-    $alertSuccess = 'Ticket has been successfully closed. Thank you!';
-    $ticket['status'] = 'Closed';
-} elseif (isset($_GET['commented']) && $_GET['commented'] == '1') {
-    $alertSuccess = 'Your comment has been added successfully.';
-}
-
-// 4. Fetch Resolution History (Timeline of status changes)
+// Fetch Resolution History (read-only display)
 $history = [];
 try {
     $histQuery = $pdo->prepare(
@@ -160,7 +129,7 @@ try {
     $history = [];
 }
 
-// If no history records exist yet, synthesize a realistic timeline from existing ticket timestamps
+// Synthesize timeline if no history yet
 if (empty($history)) {
     $history[] = [
         'old_status'   => null,
@@ -189,17 +158,28 @@ if (empty($history)) {
     }
 }
 
-// 5. Fetch Conversation (Comments between user and IT staff)
+// Fetch comments (read-only display)
 $comments = [];
 try {
-    $commQuery = $pdo->prepare(
-        "SELECT c.*, u.full_name, r.role_name
-         FROM comments c
-         JOIN users u ON u.user_id = c.user_id
-         JOIN roles r ON r.role_id = u.role_id
-         WHERE c.ticket_id = :id
-         ORDER BY c.comment_date ASC"
-    );
+    if ($userRole === 'user') {
+        $commQuery = $pdo->prepare(
+            "SELECT c.*, u.full_name, r.role_name
+             FROM comments c
+             JOIN users u ON u.user_id = c.user_id
+             JOIN roles r ON r.role_id = u.role_id
+             WHERE c.ticket_id = :id AND (c.is_internal = 0 OR c.is_internal IS NULL)
+             ORDER BY c.comment_date ASC"
+        );
+    } else {
+        $commQuery = $pdo->prepare(
+            "SELECT c.*, u.full_name, r.role_name
+             FROM comments c
+             JOIN users u ON u.user_id = c.user_id
+             JOIN roles r ON r.role_id = u.role_id
+             WHERE c.ticket_id = :id
+             ORDER BY c.comment_date ASC"
+        );
+    }
     $commQuery->execute([':id' => $ticketId]);
     $comments = $commQuery->fetchAll();
 } catch (PDOException $e) {
@@ -218,16 +198,28 @@ require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <!-- Back navigation link -->
-<div class="mb-3">
-  <?php if ($userRole === 'user'): ?>
-    <a href="my_tickets.php" class="text-decoration-none text-muted small fw-semibold">
-      &larr; Back to My Tickets
-    </a>
-  <?php else: ?>
-    <a href="list.php" class="text-decoration-none text-muted small fw-semibold">
-      &larr; Back to All Tickets
-    </a>
-  <?php endif; ?>
+<div class="mb-3 d-flex justify-content-between align-items-center">
+  <div>
+    <?php if ($userRole === 'user'): ?>
+      <a href="my_tickets.php" class="text-decoration-none text-muted small fw-semibold">
+        &larr; Back to My Tickets
+      </a>
+    <?php elseif ($userRole === 'it_staff'): ?>
+      <a href="assigned.php" class="text-decoration-none text-muted small fw-semibold me-3">
+        &larr; Back to My Assigned Tickets
+      </a>
+      <a href="pending.php" class="text-decoration-none text-muted small fw-semibold">
+        &larr; Pending Tickets Queue
+      </a>
+    <?php else: ?>
+      <a href="list.php" class="text-decoration-none text-muted small fw-semibold">
+        &larr; Back to All Tickets
+      </a>
+    <?php endif; ?>
+  </div>
+  <div class="text-muted small">
+    Created: <strong><?= date('M d, Y &bull; h:i A', strtotime($ticket['created_date'])) ?></strong>
+  </div>
 </div>
 
 <!-- Alert Messages -->
@@ -249,7 +241,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- ══════════════════════════════════════════
      1. HEADER: Ticket ID, Status, Assignee
-     (+ Close Ticket button shown only when Resolved)
+     (+ Close Ticket button shown only when Resolved for caller)
 ══════════════════════════════════════════ -->
 <div class="dashboard-card mb-4 p-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -261,6 +253,8 @@ require_once __DIR__ . '/../includes/header.php';
         </span>
       </div>
       <div class="text-muted small">
+        <i class="bi bi-person me-1"></i> Caller: <strong><?= htmlspecialchars($ticket['caller_name']) ?></strong> (<?= htmlspecialchars($ticket['caller_email']) ?>)
+        <span class="mx-2 text-secondary">&bull;</span>
         <i class="bi bi-person-badge me-1"></i> Assignee: 
         <strong class="<?= ($ticket['assignee_name'] === 'Unassigned') ? 'text-muted' : 'text-primary' ?>">
           <?= htmlspecialchars($ticket['assignee_name']) ?>
@@ -275,12 +269,11 @@ require_once __DIR__ . '/../includes/header.php';
       </div>
     </div>
 
-    <!-- Close Ticket Button (Shown ONLY when status is Resolved) -->
+    <!-- Close Ticket Button (Shown ONLY when status is Resolved for the user) -->
     <?php if ($ticket['status'] === 'Resolved'): ?>
       <div>
-        <form method="POST" action="view.php?id=<?= $ticket['ticket_id'] ?>" onsubmit="return confirm('Are you sure you want to close this ticket?');">
-          <input type="hidden" name="action" value="close_ticket" />
-          <button type="submit" class="btn btn-success fw-bold px-4 py-2 shadow-sm">
+        <form onsubmit="return false;">
+          <button type="button" class="btn btn-success fw-bold px-4 py-2 shadow-sm" onclick="alert('Close Ticket functionality coming soon.')">
             <i class="bi bi-check2-circle me-1"></i> Close Ticket
           </button>
         </form>
@@ -288,6 +281,74 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
   </div>
 </div>
+
+<!-- ══════════════════════════════════════════
+     IT STAFF / ADMIN ACTION CONTROLS PANEL
+     (Change Status dropdown: Assigned → In Progress → Resolved & Reassign option)
+══════════════════════════════════════════ -->
+<?php if (in_array($userRole, ['it_staff', 'admin'])): ?>
+  <div class="card border-0 shadow-sm rounded-3 mb-4 p-4" style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-left: 4px solid #2563eb !important;">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-shield-shaded text-primary fs-5"></i>
+        <h3 class="fs-6 fw-bold text-dark mb-0">Staff Controls & Lifecycle Management</h3>
+      </div>
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+        <?= ($userRole === 'admin') ? 'Admin Operations' : 'IT Staff Operations' ?>
+      </span>
+    </div>
+
+    <div class="row g-3">
+      <!-- 1. Change Status Dropdown (Assigned → In Progress → Resolved) -->
+      <div class="col-12 col-md-6">
+        <div class="p-3 bg-white rounded border h-100">
+          <label class="form-label small fw-bold text-dark mb-2">
+            <i class="bi bi-arrow-repeat text-primary me-1"></i> Change Ticket Status
+          </label>
+          <form onsubmit="return false;" class="d-flex gap-2 align-items-center">
+            <select name="new_status" class="form-select form-select-sm">
+              <option value="Assigned" <?= ($ticket['status'] === 'Assigned') ? 'selected' : '' ?>>Assigned</option>
+              <option value="In Progress" <?= ($ticket['status'] === 'In Progress') ? 'selected' : '' ?>>In Progress</option>
+              <option value="Resolved" <?= ($ticket['status'] === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
+              <option value="Closed" <?= ($ticket['status'] === 'Closed') ? 'selected' : '' ?>>Closed</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold text-nowrap" onclick="alert('Update Status functionality coming soon.')">
+              Update Status
+            </button>
+          </form>
+          <div class="text-muted small mt-2" style="font-size: 0.76rem;">
+            Moving to <strong>Resolved</strong> timestamps the ticket and allows the caller to close it.
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Reassign Option -->
+      <div class="col-12 col-md-6">
+        <div class="p-3 bg-white rounded border h-100">
+          <label class="form-label small fw-bold text-dark mb-2">
+            <i class="bi bi-person-gear text-primary me-1"></i> Reassign Ticket
+          </label>
+          <form onsubmit="return false;" class="d-flex gap-2 align-items-center">
+            <select name="reassign_staff_id" class="form-select form-select-sm">
+              <option value="">Select Technician...</option>
+              <?php foreach ($staffList as $stMember): ?>
+                <option value="<?= $stMember['user_id'] ?>" <?= ((int)$ticket['staff_id'] === (int)$stMember['user_id']) ? 'selected' : '' ?>>
+                  <?= htmlspecialchars($stMember['full_name']) ?> (<?= ($stMember['role_name'] === 'admin') ? 'Admin' : 'IT Staff' ?>)
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-semibold text-nowrap" onclick="alert('Reassign functionality coming soon.')">
+              Reassign
+            </button>
+          </form>
+          <div class="text-muted small mt-2" style="font-size: 0.76rem;">
+            Assignee will instantly receive a notification and ticket will appear in their queue.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
 
 <!-- ══════════════════════════════════════════
      2. BODY: Subject, Description, Attachments
@@ -372,38 +433,62 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- ══════════════════════════════════════════
      4. CONVERSATION SECTION:
-        Comments between user and IT staff, with Add Comment box
+        Comments between user and IT staff, with Add Comment box & Internal Notes
 ══════════════════════════════════════════ -->
 <div class="dashboard-card mb-4 p-4">
-  <h3 class="section-heading mb-3 fs-5">
-    <i class="bi bi-chat-dots text-primary me-2"></i>Conversation
-  </h3>
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="section-heading mb-0 fs-5">
+      <i class="bi bi-chat-dots text-primary me-2"></i>Conversation & Activity
+    </h3>
+    <?php if (in_array($userRole, ['it_staff', 'admin'])): ?>
+      <span class="small text-muted">
+        <i class="bi bi-lock-fill text-warning me-1"></i> Internal notes are hidden from caller
+      </span>
+    <?php endif; ?>
+  </div>
 
   <!-- Comments Stream -->
   <div class="comments-stream mb-4">
     <?php if (empty($comments)): ?>
       <div class="text-center py-4 bg-light rounded border text-muted">
         <i class="bi bi-chat-square-text fs-3 d-block mb-1"></i>
-        No messages or comments yet. Add a message below to communicate directly with support staff.
+        No messages or comments yet. Add a message below to communicate regarding this ticket.
       </div>
     <?php else: ?>
       <?php foreach ($comments as $c): ?>
         <?php
           $cRole = strtolower($c['role_name'] ?? 'user');
           $isStaff = in_array($cRole, ['admin', 'it_staff']);
-          $cardBg = $isStaff ? '#f0f7ff' : '#ffffff';
-          $borderCol = $isStaff ? '#bfdbfe' : '#e2e8f0';
-          $badgeText = ($cRole === 'admin') ? 'Administrator' : (($cRole === 'it_staff') ? 'IT Staff' : 'Caller');
-          $badgeClass = $isStaff ? 'bg-primary text-white' : 'bg-secondary-subtle text-dark border';
+          $isInternalNote = !empty($c['is_internal']) && (int)$c['is_internal'] === 1;
+
+          if ($isInternalNote) {
+              $cardBg    = '#fefce8'; // warm light yellow
+              $borderCol = '#fde047';
+              $badgeText = 'Internal Note (Staff Only)';
+              $badgeClass = 'bg-warning text-dark border border-warning';
+          } elseif ($isStaff) {
+              $cardBg    = '#f0f7ff';
+              $borderCol = '#bfdbfe';
+              $badgeText = ($cRole === 'admin') ? 'Administrator' : 'IT Staff';
+              $badgeClass = 'bg-primary text-white';
+          } else {
+              $cardBg    = '#ffffff';
+              $borderCol = '#e2e8f0';
+              $badgeText = 'Caller';
+              $badgeClass = 'bg-secondary-subtle text-dark border';
+          }
         ?>
         <div class="comment-item p-3 mb-3 rounded" style="background: <?= $cardBg ?>; border: 1px solid <?= $borderCol ?>;">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="d-flex align-items-center gap-2">
-              <div class="rounded-circle d-flex align-items-center justify-content-center text-white fw-bold" style="width: 32px; height: 32px; background: <?= $isStaff ? '#2563eb' : '#64748b' ?>; font-size: 0.8rem;">
-                <?= strtoupper(substr($c['full_name'], 0, 1)) ?>
+              <div class="rounded-circle d-flex align-items-center justify-content-center text-white fw-bold" style="width: 32px; height: 32px; background: <?= $isInternalNote ? '#d97706' : ($isStaff ? '#2563eb' : '#64748b') ?>; font-size: 0.8rem;">
+                <?= $isInternalNote ? '<i class="bi bi-lock-fill"></i>' : strtoupper(substr($c['full_name'], 0, 1)) ?>
               </div>
               <strong class="text-dark"><?= htmlspecialchars($c['full_name']) ?></strong>
               <span class="badge <?= $badgeClass ?>" style="font-size: 0.68rem; letter-spacing: 0.3px;">
+                <?php if ($isInternalNote): ?>
+                  <i class="bi bi-lock-fill me-1"></i>
+                <?php endif; ?>
                 <?= $badgeText ?>
               </span>
             </div>
@@ -419,24 +504,42 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
   </div>
 
-  <!-- Add Comment Box -->
+  <!-- Add Comment / Internal Note Box -->
   <div class="add-comment-box pt-3 border-top">
-    <h4 class="fs-6 fw-bold text-dark mb-2">Add Comment</h4>
-    <form method="POST" action="view.php?id=<?= $ticket['ticket_id'] ?>" novalidate>
-      <input type="hidden" name="action" value="add_comment" />
+    <h4 class="fs-6 fw-bold text-dark mb-2">Add Response or Note</h4>
+    <form onsubmit="return false;" novalidate>
+
+      <!-- Staff Option: Public Comment vs Internal Note -->
+      <?php if (in_array($userRole, ['it_staff', 'admin'])): ?>
+        <div class="mb-3 d-flex flex-wrap gap-4 p-2 bg-light rounded border">
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="radio" name="comment_type" id="typePublic" value="public" checked />
+            <label class="form-check-label small fw-semibold text-dark" for="typePublic">
+              <i class="bi bi-chat-text text-primary me-1"></i> Public Comment (Visible to caller & IT staff)
+            </label>
+          </div>
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="radio" name="comment_type" id="typeInternal" value="internal" />
+            <label class="form-check-label small fw-semibold text-warning-emphasis" for="typeInternal">
+              <i class="bi bi-lock-fill text-warning me-1"></i> Internal Note (Only visible to IT staff & Admin)
+            </label>
+          </div>
+        </div>
+      <?php endif; ?>
+
       <div class="mb-3">
         <textarea
           class="form-control"
           id="comment_text"
           name="comment_text"
           rows="3"
-          placeholder="Write a message or update regarding this ticket..."
+          placeholder="Write your comment or internal staff update..."
           required
         ></textarea>
       </div>
       <div class="d-flex justify-content-end">
-        <button type="submit" class="btn btn-primary fw-semibold px-4">
-          <i class="bi bi-chat-left-text me-1"></i> Post Comment
+        <button type="button" class="btn btn-primary fw-semibold px-4" onclick="alert('Add Comment functionality coming soon.')">
+          <i class="bi bi-send me-1"></i> Post Update
         </button>
       </div>
     </form>

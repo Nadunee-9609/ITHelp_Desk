@@ -132,9 +132,6 @@ require_once __DIR__ . '/../includes/header.php';
         : 'Browse and track help desk support tickets' ?>
     </p>
   </div>
-  <a href="create.php" class="btn btn-primary fw-semibold px-4 py-2">
-    <i class="bi bi-plus-lg me-1"></i> Create Ticket
-  </a>
 </div>
 
 <!-- Alert Messages -->
@@ -237,7 +234,7 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
   </div>
 
-  <div class="tickets-table-container table-responsive">
+  <div class="tickets-table-container table-responsive" style="overflow-x: auto; overflow-y: hidden;">
     <table class="tickets-table" id="allTicketsTable">
       <thead>
         <tr>
@@ -249,7 +246,7 @@ require_once __DIR__ . '/../includes/header.php';
           <th style="width: 100px;">Priority</th>
           <th style="width: 130px;">Assignee</th>
           <th style="width: 120px;">Created</th>
-          <th style="width: 140px;" class="text-end">Actions</th>
+          <th style="width: 140px; min-width: 140px; text-align: center;">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -303,21 +300,22 @@ require_once __DIR__ . '/../includes/header.php';
                 </span>
               </td>
               <td class="small text-muted"><?= date('M d, Y', strtotime($t['created_date'])) ?></td>
-              <td class="text-end">
-                <div class="btn-group btn-group-sm">
-                  <!-- View / Oversee Lifecycle -->
-                  <a href="view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-dark" title="Oversee Ticket Lifecycle">
-                    <i class="bi bi-eye"></i>
+              <td class="text-center text-nowrap">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Ticket actions">
+                  <!-- View -->
+                  <a href="view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-dark" title="View Ticket" aria-label="View Ticket">
+                    <i class="bi bi-eye" aria-hidden="true"></i>
                   </a>
-                  <!-- Edit Ticket -->
-                  <a href="edit.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-primary" title="Edit Ticket / Update Status">
-                    <i class="bi bi-pencil"></i>
+                  <!-- Edit -->
+                  <a href="edit.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-primary" title="Edit Ticket" aria-label="Edit Ticket">
+                    <i class="bi bi-pencil" aria-hidden="true"></i>
                   </a>
-                  <!-- Delete Ticket (Admin / IT Staff only) -->
+                  <!-- Delete (Admin / IT Staff only) -->
                   <?php if ($canDelete): ?>
-                    <a href="delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-danger" title="Delete Ticket" onclick="return confirm('Delete ticket <?= htmlspecialchars($formattedId) ?> permanently?');">
-                      <i class="bi bi-trash"></i>
-                    </a>
+                  <a href="delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-danger" title="Delete Ticket" aria-label="Delete Ticket"
+                     onclick="return confirm('Delete ticket <?= htmlspecialchars($formattedId) ?> permanently?');">
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                  </a>
                   <?php endif; ?>
                 </div>
               </td>

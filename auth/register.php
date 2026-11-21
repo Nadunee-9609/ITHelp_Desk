@@ -554,10 +554,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="bubble bubble-sm b4"><i class="bi bi-headset"></i></div>
 
     <div class="mb-3 text-center position-relative" style="z-index: 2;">
-      <img src="../assets/img/logo.png" alt="IT Help Desk Logo" style="max-height: 48px; background: #ffffff; padding: 6px 16px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" />
+      <div class="d-inline-flex align-items-center justify-content-center bg-white px-3 py-2 rounded-3 shadow-sm">
+        <img src="../assets/img/logo.png" alt="IT Help Desk" style="max-height: 36px; width: auto; display: block;" />
+      </div>
     </div>
 
-    <span class="brand-badge"><i class="bi bi-patch-check"></i> IT Help Desk Portal</span>
+    <span class="brand-badge"><i class="bi bi-shield-check"></i> Support Portal Registration</span>
     <h1 class="brand-title">Create Account</h1>
     <p class="brand-desc">
       Join the IT Help Desk platform to report technical problems, request equipment, and track resolution in real time.

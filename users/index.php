@@ -228,7 +228,7 @@ require_once __DIR__ . '/../includes/header.php';
           <th>Email</th>
           <th style="width: 140px;">Role</th>
           <th style="width: 130px;">Status</th>
-          <th style="width: 280px;" class="text-end">Actions</th>
+          <th style="width: 140px;" class="text-end">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -271,11 +271,11 @@ require_once __DIR__ . '/../includes/header.php';
                 <?php endif; ?>
               </td>
               <td class="text-end">
-                <div class="btn-group btn-group-sm" role="group">
+                <div class="btn-group btn-group-sm" role="group" aria-label="User actions">
                   <!-- Edit User Button -->
                   <button
                     type="button"
-                    class="btn btn-outline-primary"
+                    class="btn btn-outline-primary px-2"
                     title="Edit User"
                     data-bs-toggle="modal"
                     data-bs-target="#editUserModal"
@@ -285,7 +285,7 @@ require_once __DIR__ . '/../includes/header.php';
                     data-role-id="<?= $u['role_id'] ?>"
                     data-status="<?= htmlspecialchars($u['status'], ENT_QUOTES) ?>"
                   >
-                    <i class="bi bi-pencil me-1"></i> Edit
+                    <i class="bi bi-pencil"></i>
                   </button>
 
                   <!-- Deactivate / Activate Button -->
@@ -293,39 +293,39 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php if ($isActive): ?>
                       <a
                         href="index.php?toggle_status=deactivate&id=<?= $u['user_id'] ?>"
-                        class="btn btn-outline-warning"
+                        class="btn btn-outline-warning px-2"
                         title="Deactivate User"
                         onclick="return confirm('Deactivate <?= htmlspecialchars($u['full_name'], ENT_QUOTES) ?>? They will not be able to log in.');"
                       >
-                        <i class="bi bi-pause-circle me-1"></i> Deactivate
+                        <i class="bi bi-pause-circle"></i>
                       </a>
                     <?php else: ?>
                       <a
                         href="index.php?toggle_status=activate&id=<?= $u['user_id'] ?>"
-                        class="btn btn-outline-success"
+                        class="btn btn-outline-success px-2"
                         title="Activate User"
                         onclick="return confirm('Activate <?= htmlspecialchars($u['full_name'], ENT_QUOTES) ?>?');"
                       >
-                        <i class="bi bi-play-circle me-1"></i> Activate
+                        <i class="bi bi-play-circle"></i>
                       </a>
                     <?php endif; ?>
                   <?php else: ?>
-                    <button class="btn btn-outline-secondary disabled" title="Cannot deactivate yourself">
-                      <i class="bi bi-pause-circle me-1"></i> Deactivate
+                    <button class="btn btn-outline-secondary px-2 disabled" title="Cannot deactivate yourself">
+                      <i class="bi bi-pause-circle"></i>
                     </button>
                   <?php endif; ?>
 
                   <!-- Reset Password Button -->
                   <button
                     type="button"
-                    class="btn btn-outline-secondary"
+                    class="btn btn-outline-secondary px-2"
                     title="Reset Password"
                     data-bs-toggle="modal"
                     data-bs-target="#resetPasswordModal"
                     data-user-id="<?= $u['user_id'] ?>"
                     data-full-name="<?= htmlspecialchars($u['full_name'], ENT_QUOTES) ?>"
                   >
-                    <i class="bi bi-key me-1"></i> Reset
+                    <i class="bi bi-key"></i>
                   </button>
                 </div>
               </td>

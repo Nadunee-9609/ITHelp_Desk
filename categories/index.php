@@ -203,11 +203,11 @@ require_once __DIR__ . '/../includes/header.php';
               <td><span class="badge bg-light text-primary border"><?= $cat['ticket_count'] ?> Tickets</span></td>
               <?php if ($isAdmin): ?>
                 <td class="text-end">
-                  <div class="btn-group btn-group-sm">
+                  <div class="btn-group btn-group-sm" role="group" aria-label="Category actions">
                     <!-- Edit Category Button -->
                     <button
                       type="button"
-                      class="btn btn-outline-primary"
+                      class="btn btn-outline-primary px-2"
                       title="Edit Category"
                       data-bs-toggle="modal"
                       data-bs-target="#editCategoryModal"
@@ -215,16 +215,16 @@ require_once __DIR__ . '/../includes/header.php';
                       data-category-name="<?= htmlspecialchars($cat['category_name'], ENT_QUOTES) ?>"
                       data-default-priority="<?= htmlspecialchars($prio, ENT_QUOTES) ?>"
                     >
-                      <i class="bi bi-pencil me-1"></i> Edit
+                      <i class="bi bi-pencil"></i>
                     </button>
                     <!-- Delete Category Button -->
                     <a
                       href="index.php?delete=<?= $cat['category_id'] ?>"
-                      class="btn btn-outline-danger"
+                      class="btn btn-outline-danger px-2"
                       title="Delete Category"
                       onclick="return confirm('Delete category &quot;<?= htmlspecialchars($cat['category_name']) ?>&quot;?');"
                     >
-                      <i class="bi bi-trash me-1"></i> Delete
+                      <i class="bi bi-trash"></i>
                     </a>
                   </div>
                 </td>

@@ -516,7 +516,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="bubble bubble-sm b4"><i class="bi bi-chat-dots-fill"></i></div>
 
     <div class="mb-3 text-center">
-      <img src="../assets/img/logo.png" alt="IT Help Desk Logo" style="max-height: 48px; background: #ffffff; padding: 6px 16px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.15);" />
+      <div class="d-inline-flex align-items-center justify-content-center bg-white px-3 py-2 rounded-3 shadow-sm">
+        <img src="../assets/img/logo.png" alt="IT Help Desk" style="max-height: 36px; width: auto; display: block;" />
+      </div>
     </div>
 
     <h1 class="brand-title">Ticket Support System</h1>

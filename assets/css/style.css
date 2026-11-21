@@ -47,27 +47,39 @@ body {
 }
 
 .sidebar-logo-container {
-  padding: 24px 22px 28px;
+  padding: 20px 16px 22px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .sidebar-logo-card {
   background: #ffffff;
-  border-radius: 8px;
-  padding: 8px 12px;
+  border-radius: 10px;
+  padding: 10px 16px;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   text-decoration: none;
   overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sidebar-logo-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
 .sidebar-logo-img {
   max-width: 100%;
+  width: auto;
   height: auto;
-  max-height: 42px;
+  max-height: 36px;
   object-fit: contain;
   display: block;
+  margin: 0 auto;
 }
 
 .sidebar-logo-icon {
