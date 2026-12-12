@@ -22,6 +22,13 @@ $unreadCount = 0;
 if (!empty($userId)) {
     try {
         require_once __DIR__ . '/../config/db.php';
+        if (!empty($_GET['notif_id'])) {
+            $markStmt = $pdo->prepare("UPDATE notifications SET is_read = 1 WHERE notification_id = :nid AND user_id = :uid");
+            $markStmt->execute([
+                ':nid' => (int)$_GET['notif_id'],
+                ':uid' => $userId
+            ]);
+        }
         $notifStmt = $pdo->prepare("SELECT * FROM notifications WHERE user_id = :uid ORDER BY created_at DESC LIMIT 6");
         $notifStmt->execute([':uid' => $userId]);
         $notificationsList = $notifStmt->fetchAll();
@@ -197,7 +204,7 @@ if (!empty($userId)) {
             <?php else: ?>
               <?php foreach ($notificationsList as $notif): ?>
                 <li class="border-bottom">
-                  <a class="dropdown-item py-2 px-3 text-wrap small" href="<?= $basePath ?>/tickets/view.php?id=<?= $notif['ticket_id'] ?>">
+                  <a class="dropdown-item py-2 px-3 text-wrap small" href="<?= $basePath ?>/tickets/view.php?id=<?= (int)$notif['ticket_id'] ?>&notif_id=<?= (int)$notif['notification_id'] ?>">
                     <div class="fw-semibold text-dark"><?= htmlspecialchars($notif['message']) ?></div>
                     <span class="text-muted" style="font-size: 0.72rem;"><?= date('M d, H:i', strtotime($notif['created_at'])) ?></span>
                   </a>

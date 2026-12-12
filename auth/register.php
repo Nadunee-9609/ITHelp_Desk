@@ -2,8 +2,18 @@
 // register.php — IT Help Desk Registration Page
 session_start();
 
+// Detect JSON / API request
+$contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+$isJson = (stripos($contentType, 'application/json') !== false) ||
+          (stripos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== false);
+
 // If already logged in, redirect to the appropriate dashboard
 if (!empty($_SESSION['user_role'])) {
+    if ($isJson) {
+        header('Content-Type: application/json');
+        echo json_encode(['status' => 'failed', 'message' => 'Already logged in as ' . $_SESSION['user_role']]);
+        exit;
+    }
     header('Location: ../dashboard/index.php');
     exit;
 }
@@ -14,10 +24,19 @@ $registered = false;
 
 // Handle Form Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fullName        = trim($_POST['full_name'] ?? '');
-    $email           = trim($_POST['email'] ?? '');
-    $password        = $_POST['password'] ?? '';
-    $confirmPassword = $_POST['confirm_password'] ?? '';
+    if ($isJson) {
+        $rawInput = file_get_contents('php://input');
+        $jsonData = json_decode($rawInput, true) ?? [];
+        $fullName        = trim($jsonData['full_name'] ?? '');
+        $email           = trim($jsonData['email'] ?? '');
+        $password        = $jsonData['password'] ?? '';
+        $confirmPassword = $jsonData['confirm_password'] ?? $password;
+    } else {
+        $fullName        = trim($_POST['full_name'] ?? '');
+        $email           = trim($_POST['email'] ?? '');
+        $password        = $_POST['password'] ?? '';
+        $confirmPassword = $_POST['confirm_password'] ?? '';
+    }
 
     // 1. Validation
     if (empty($fullName) || empty($email) || empty($password) || empty($confirmPassword)) {
@@ -70,6 +89,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (PDOException $e) {
             $error = 'Registration failed due to a database error: ' . $e->getMessage();
         }
+    }
+
+    // Return pure JSON response if requested via Postman/API
+    if ($isJson) {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!empty($error)) {
+            http_response_code(400);
+            echo json_encode(['status' => 'failed', 'message' => $error]);
+        } else {
+            http_response_code(201);
+            echo json_encode(['status' => 'success', 'message' => $success]);
+        }
+        exit;
     }
 }
 ?><!DOCTYPE html>

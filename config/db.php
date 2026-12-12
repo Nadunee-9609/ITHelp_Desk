@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // db.php — Database connection (PDO)
 define('DB_HOST', 'localhost');
 define('DB_NAME', 'ithelp_desk');

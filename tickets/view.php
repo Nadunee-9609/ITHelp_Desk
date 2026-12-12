@@ -218,7 +218,7 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
   </div>
   <div class="text-muted small">
-    Created: <strong><?= date('M d, Y &bull; h:i A', strtotime($ticket['created_date'])) ?></strong>
+    Created: <strong><?= date('M d, Y', strtotime($ticket['created_date'])) . '&nbsp;&nbsp;' . date('h:i A', strtotime($ticket['created_date'])) ?></strong>
   </div>
 </div>
 
@@ -364,11 +364,34 @@ require_once __DIR__ . '/../includes/header.php';
   <div class="pt-2">
     <label class="form-group-label mb-2"><i class="bi bi-paperclip me-1 text-primary"></i> Attachment</label>
     <?php if (!empty($ticket['attachment'])): ?>
-      <div>
-        <a href="../uploads/<?= htmlspecialchars($ticket['attachment']) ?>" class="btn btn-sm btn-light border px-3 py-2 text-primary fw-semibold" target="_blank" download>
-          <i class="bi bi-download me-1"></i> <?= htmlspecialchars($ticket['attachment']) ?>
-        </a>
-      </div>
+      <?php
+        $attachName = basename($ticket['attachment']);
+        $attachExt  = strtolower(pathinfo($attachName, PATHINFO_EXTENSION));
+        $attachUrl  = '../uploads/' . rawurlencode($attachName);
+      ?>
+      <?php if (in_array($attachExt, ['jpg', 'jpeg', 'png'], true)): ?>
+        <div class="mt-1">
+          <a href="<?= htmlspecialchars($attachUrl) ?>" target="_blank" title="Click to open full image">
+            <img
+              src="<?= htmlspecialchars($attachUrl) ?>"
+              alt="<?= htmlspecialchars($attachName) ?>"
+              class="img-fluid rounded border shadow-sm"
+              style="max-height: 420px; object-fit: contain; background: #f8fafc;"
+            />
+          </a>
+          <div class="mt-2">
+            <a href="<?= htmlspecialchars($attachUrl) ?>" class="btn btn-sm btn-light border px-3 py-1 text-primary fw-semibold" target="_blank" download>
+              <i class="bi bi-download me-1"></i> <?= htmlspecialchars($attachName) ?>
+            </a>
+          </div>
+        </div>
+      <?php else: ?>
+        <div>
+          <a href="../uploads/<?= htmlspecialchars($ticket['attachment']) ?>" class="btn btn-sm btn-light border px-3 py-2 text-primary fw-semibold" target="_blank" download>
+            <i class="bi bi-download me-1"></i> <?= htmlspecialchars($ticket['attachment']) ?>
+          </a>
+        </div>
+      <?php endif; ?>
     <?php else: ?>
       <div class="text-muted small fst-italic">No attachments uploaded for this ticket.</div>
     <?php endif; ?>
@@ -418,7 +441,7 @@ require_once __DIR__ . '/../includes/header.php';
               <?= htmlspecialchars($st) ?>
             </span>
             <span class="small text-muted">
-              <?= date('M d, Y &bull; h:i A', strtotime($h['changed_date'])) ?>
+              <?= date('M d, Y', strtotime($h['changed_date'])) . '&nbsp;&nbsp;' . date('h:i A', strtotime($h['changed_date'])) ?>
             </span>
           </div>
           <div class="small text-secondary mt-1">
@@ -493,7 +516,7 @@ require_once __DIR__ . '/../includes/header.php';
               </span>
             </div>
             <span class="small text-muted">
-              <?= date('M d, Y &bull; h:i A', strtotime($c['comment_date'])) ?>
+              <?= date('M d, Y', strtotime($c['comment_date'])) . '&nbsp;&nbsp;' . date('h:i A', strtotime($c['comment_date'])) ?>
             </span>
           </div>
           <div class="text-secondary ps-4" style="white-space: pre-wrap; font-size: 0.92rem; line-height: 1.55;">
@@ -507,7 +530,7 @@ require_once __DIR__ . '/../includes/header.php';
   <!-- Add Comment / Internal Note Box -->
   <div class="add-comment-box pt-3 border-top">
     <h4 class="fs-6 fw-bold text-dark mb-2">Add Response or Note</h4>
-    <form onsubmit="return false;" novalidate>
+    <form onsubmit="return false;" enctype="multipart/form-data" novalidate>
 
       <!-- Staff Option: Public Comment vs Internal Note -->
       <?php if (in_array($userRole, ['it_staff', 'admin'])): ?>
@@ -537,6 +560,27 @@ require_once __DIR__ . '/../includes/header.php';
           required
         ></textarea>
       </div>
+
+      <!-- Optional Attachment for Response / Note -->
+      <div class="mb-3">
+        <label class="form-label small fw-semibold text-muted mb-1" for="comment_attachment">
+          <i class="bi bi-paperclip text-primary me-1"></i> Attach File <span class="fw-normal">(Optional)</span>
+        </label>
+        <div class="attachment-box" id="commentAttachmentBox">
+          <i class="bi bi-paperclip fs-5 text-primary"></i>
+          <span class="attachment-text" id="commentAttachmentText">Click or drag a file to attach (e.g. screenshot, error log, PDF)</span>
+          <input type="file" class="attachment-file-input" id="comment_attachment" name="comment_attachment" />
+        </div>
+        <div id="commentFileSelected" class="small text-muted mt-2 fw-semibold d-none d-flex align-items-center justify-content-between">
+          <span>
+            <i class="bi bi-file-earmark-check text-success me-1"></i> Selected file: <span id="commentFileName"></span>
+          </span>
+          <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0" id="clearCommentAttachment">
+            <i class="bi bi-x-circle me-1"></i>Remove
+          </button>
+        </div>
+      </div>
+
       <div class="d-flex justify-content-end">
         <button type="button" class="btn btn-primary fw-semibold px-4" onclick="alert('Add Comment functionality coming soon.')">
           <i class="bi bi-send me-1"></i> Post Update
@@ -545,6 +589,33 @@ require_once __DIR__ . '/../includes/header.php';
     </form>
   </div>
 </div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const commentFileInput = document.getElementById('comment_attachment');
+    const commentFileWrap  = document.getElementById('commentFileSelected');
+    const commentFileName  = document.getElementById('commentFileName');
+    const clearAttachBtn   = document.getElementById('clearCommentAttachment');
+
+    if (commentFileInput && commentFileWrap && commentFileName) {
+      commentFileInput.addEventListener('change', () => {
+        if (commentFileInput.files && commentFileInput.files.length > 0) {
+          commentFileName.textContent = commentFileInput.files[0].name;
+          commentFileWrap.classList.remove('d-none');
+        } else {
+          commentFileWrap.classList.add('d-none');
+        }
+      });
+    }
+
+    if (clearAttachBtn && commentFileInput && commentFileWrap) {
+      clearAttachBtn.addEventListener('click', () => {
+        commentFileInput.value = '';
+        commentFileWrap.classList.add('d-none');
+      });
+    }
+  });
+</script>
 
 <style>
   .timeline-circle {

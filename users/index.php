@@ -272,22 +272,6 @@ require_once __DIR__ . '/../includes/header.php';
               </td>
               <td class="text-end">
                 <div class="btn-group btn-group-sm" role="group" aria-label="User actions">
-                  <!-- Edit User Button -->
-                  <button
-                    type="button"
-                    class="btn btn-outline-primary px-2"
-                    title="Edit User"
-                    data-bs-toggle="modal"
-                    data-bs-target="#editUserModal"
-                    data-user-id="<?= $u['user_id'] ?>"
-                    data-full-name="<?= htmlspecialchars($u['full_name'], ENT_QUOTES) ?>"
-                    data-email="<?= htmlspecialchars($u['email'], ENT_QUOTES) ?>"
-                    data-role-id="<?= $u['role_id'] ?>"
-                    data-status="<?= htmlspecialchars($u['status'], ENT_QUOTES) ?>"
-                  >
-                    <i class="bi bi-pencil"></i>
-                  </button>
-
                   <!-- Deactivate / Activate Button -->
                   <?php if ($u['user_id'] !== $currentUser['id']): ?>
                     <?php if ($isActive): ?>

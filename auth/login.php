@@ -396,7 +396,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .input-group-custom:focus-within .field-icon { color: var(--blue-light); }
 
     /* toggle password icon — make it clickable */
-    .toggle-pw { pointer-events: all; cursor: pointer; }
+    .input-group-custom .field-icon.toggle-pw {
+      pointer-events: auto;
+      cursor: pointer;
+      z-index: 5;
+    }
+    .input-group-custom .field-icon.toggle-pw:hover {
+      color: var(--blue-light);
+    }
 
     /* Role select custom arrow */
     .select-wrapper { position: relative; }
@@ -793,12 +800,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     const msg = validatePassword(pwInput.value);
     if (msg) {
       setError(pwInput, 'passwordError', msg);
-    } else if (pwInput.value) {
-      // Show green success state when all rules pass
-      pwInput.style.borderColor = '#28a745';
-      pwInput.style.background  = '#f0fff4';
-      const el = document.getElementById('passwordError');
-      if (el) { el.textContent = '✓ Password looks strong!'; el.style.display = 'block'; el.style.color = '#28a745'; el.style.fontSize = '0.78rem'; el.style.marginTop = '4px'; }
     } else {
       clearError(pwInput, 'passwordError');
     }

@@ -136,8 +136,8 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- Confirmation message appears after submitting -->
 <?php if (!empty($alertSuccess)): ?>
-  <div class="alert alert-success alert-dismissible fade show shadow-sm p-3 mb-4" role="alert" style="border-left: 5px solid #16a34a;">
-    <div class="d-flex align-items-center justify-content-between">
+  <div class="alert alert-success alert-dismissible fade show shadow-sm py-3 ps-3 mb-4" role="alert" style="border-left: 5px solid #16a34a; padding-right: 3.5rem;">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-check-circle-fill fs-4 text-success"></i>
         <div>
@@ -154,7 +154,7 @@ require_once __DIR__ . '/../includes/header.php';
         <a href="my_tickets.php" class="btn btn-sm btn-outline-success fw-semibold">My Tickets</a>
       </div>
     </div>
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close" style="top: 50%; transform: translateY(-50%); right: 0.5rem;"></button>
   </div>
 <?php endif; ?>
 

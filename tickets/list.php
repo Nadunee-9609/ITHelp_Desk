@@ -132,6 +132,9 @@ require_once __DIR__ . '/../includes/header.php';
         : 'Browse and track help desk support tickets' ?>
     </p>
   </div>
+  <a href="create.php" class="btn btn-primary fw-semibold px-4 py-2">
+    <i class="bi bi-plus-lg me-1"></i> Create Ticket
+  </a>
 </div>
 
 <!-- Alert Messages -->
@@ -239,7 +242,7 @@ require_once __DIR__ . '/../includes/header.php';
       <thead>
         <tr>
           <th style="width: 110px;">ID</th>
-          <th>Description</th>
+          <th>Descr iption</th>
           <th style="width: 140px;">Caller</th>
           <th style="width: 130px;">Category</th>
           <th style="width: 120px;">Status</th>
