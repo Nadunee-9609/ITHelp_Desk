@@ -16,14 +16,23 @@ if (isset($_GET['reset']) && $_GET['reset'] == '1') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email    = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $role     = $_POST['role'] ?? '';
+    $emailInput = $_POST['email'] ?? '';
+    $passwordInput = $_POST['password'] ?? '';
+    $roleInput = $_POST['role'] ?? '';
+    $email    = is_string($emailInput) ? trim($emailInput) : '';
+    $password = is_string($passwordInput) ? $passwordInput : '';
+    $role     = is_string($roleInput) ? $roleInput : '';
 
-    if (empty($email) || empty($password) || empty($role)) {
-        $error = 'All fields are required.';
+    if ($email === '') {
+        $error = 'Email is required.';
+    } elseif ($password === '') {
+        $error = 'Password is required.';
+    } elseif ($role === '') {
+        $error = 'Please select your role.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
+    } elseif (!in_array($role, ['user', 'it_staff', 'engineer', 'admin'], true)) {
+        $error = 'Please select a valid role.';
     } else {
         require_once __DIR__ . '/../config/db.php';
 
@@ -31,15 +40,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, u.status, r.role_name
              FROM users u
              JOIN roles r ON r.role_id = u.role_id
-             WHERE u.email = :email AND r.role_name = :role
+             WHERE u.email = :email
              LIMIT 1"
         );
-        $stmt->execute([':email' => $email, ':role' => $role]);
+        $stmt->execute([':email' => $email]);
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
             if (isset($user['status']) && $user['status'] === 'Inactive') {
                 $error = 'Your account has been deactivated by an Administrator. Please contact support.';
+            } elseif ($user['role_name'] !== $role) {
+                $error = 'The selected role does not match your account. Please choose the correct role and try again.';
             } else {
                 session_regenerate_id(true);
                 $_SESSION['user_id']    = $user['user_id'];
@@ -52,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
         } else {
-            $error = 'Invalid email, password, or role. Please try again.';
+            $error = 'Invalid email or password. Please try again.';
         }
     }
 }
