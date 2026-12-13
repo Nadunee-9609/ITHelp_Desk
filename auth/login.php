@@ -704,6 +704,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <option value="" disabled <?= empty($_POST['role']) ? 'selected' : '' ?>>Select Your Role</option>
             <option value="user"     <?= (($_POST['role'] ?? '') === 'user')     ? 'selected' : '' ?>>User</option>
             <option value="it_staff" <?= (($_POST['role'] ?? '') === 'it_staff') ? 'selected' : '' ?>>IT Staff</option>
+            <option value="engineer" <?= (($_POST['role'] ?? '') === 'engineer') ? 'selected' : '' ?>>Engineer</option>
             <option value="admin"    <?= (($_POST['role'] ?? '') === 'admin')    ? 'selected' : '' ?>>Admin</option>
           </select>
           <span class="field-icon"><i class="bi bi-person-badge"></i></span>

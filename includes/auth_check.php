@@ -25,3 +25,21 @@ $currentUser = [
     'role'      => $_SESSION['user_role'] ?? 'user',
     'role_id'   => (int)($_SESSION['role_id'] ?? 3),
 ];
+
+if ($currentUser['role'] === 'engineer') {
+    $scriptPath = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
+    $allowedPaths = ['/dashboard/index.php', '/tickets/view.php'];
+    $isAllowed = false;
+
+    foreach ($allowedPaths as $allowedPath) {
+        if (substr($scriptPath, -strlen($allowedPath)) === $allowedPath) {
+            $isAllowed = true;
+            break;
+        }
+    }
+
+    if (!$isAllowed) {
+        header('Location: /ITHelp_Desk/dashboard/index.php');
+        exit;
+    }
+}

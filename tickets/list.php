@@ -4,6 +4,10 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
 $userRole  = $currentUser['role'] ?? 'user';
+if ($userRole === 'engineer') {
+    header('Location: ../dashboard/index.php');
+    exit;
+}
 if ($userRole === 'user') {
     header('Location: my_tickets.php');
     exit;
@@ -40,7 +44,7 @@ try {
         "SELECT u.user_id, u.full_name, r.role_name 
          FROM users u 
          JOIN roles r ON r.role_id = u.role_id 
-         WHERE r.role_name IN ('admin', 'it_staff') 
+         WHERE r.role_name IN ('admin', 'it_staff', 'engineer')
          ORDER BY u.full_name ASC"
     );
     $allStaff = $staffStmt->fetchAll();

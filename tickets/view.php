@@ -9,6 +9,11 @@ $userRole = $currentUser['role'] ?? 'user';
 
 $alertSuccess = '';
 $alertError   = '';
+$commentTextValue = '';
+
+if (isset($_GET['comment']) && $_GET['comment'] === 'posted') {
+    $alertSuccess = 'Your comment was posted successfully.';
+}
 
 // 1. Resolve Ticket ID
 $ticketId = (int)($_GET['id'] ?? 0);
@@ -23,12 +28,11 @@ if ($ticketId <= 0) {
             $latestStmt = $pdo->prepare("SELECT ticket_id FROM tickets WHERE user_id = :uid ORDER BY ticket_id DESC LIMIT 1");
             $latestStmt->execute([':uid' => $userId]);
             $ticketId = (int)$latestStmt->fetchColumn();
-        } elseif ($userRole === 'it_staff') {
-            // First check if staff has an assigned ticket
+        } elseif (in_array($userRole, ['it_staff', 'engineer'])) {
             $latestStmt = $pdo->prepare("SELECT ticket_id FROM tickets WHERE staff_id = :uid ORDER BY ticket_id DESC LIMIT 1");
             $latestStmt->execute([':uid' => $userId]);
             $ticketId = (int)$latestStmt->fetchColumn();
-            if ($ticketId <= 0) {
+            if ($ticketId <= 0 && $userRole === 'it_staff') {
                 $latestStmt = $pdo->query("SELECT ticket_id FROM tickets ORDER BY ticket_id DESC LIMIT 1");
                 $ticketId = (int)$latestStmt->fetchColumn();
             }
@@ -44,6 +48,8 @@ if ($ticketId <= 0) {
 if ($ticketId <= 0) {
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
+    } elseif ($userRole === 'engineer') {
+        header('Location: ../dashboard/index.php');
     } elseif ($userRole === 'it_staff') {
         header('Location: assigned.php');
     } else {
@@ -73,6 +79,8 @@ $ticket = $stmt->fetch();
 if (!$ticket) {
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
+    } elseif ($userRole === 'engineer') {
+        header('Location: ../dashboard/index.php');
     } elseif ($userRole === 'it_staff') {
         header('Location: assigned.php');
     } else {
@@ -87,10 +95,50 @@ if ($userRole === 'user' && (int)$ticket['user_id'] !== $userId) {
     exit;
 }
 
+if ($userRole === 'engineer' && (int)$ticket['staff_id'] !== $userId) {
+    header('Location: ../dashboard/index.php');
+    exit;
+}
+
 // Save as last viewed ticket in session
 $_SESSION['last_viewed_ticket'] = $ticketId;
 
-// No backend processing — UI only
+if ($userRole === 'engineer') {
+    if (empty($_SESSION['engineer_comment_token'])) {
+        $_SESSION['engineer_comment_token'] = bin2hex(random_bytes(32));
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $postedToken = $_POST['csrf_token'] ?? '';
+        $commentTextValue = trim($_POST['comment_text'] ?? '');
+
+        if (!hash_equals($_SESSION['engineer_comment_token'], $postedToken)) {
+            $alertError = 'Your session expired. Refresh the page and try again.';
+        } elseif ($commentTextValue === '') {
+            $alertError = 'Please enter a comment before posting.';
+        } elseif (mb_strlen($commentTextValue) > 5000) {
+            $alertError = 'Comments must be 5,000 characters or fewer.';
+        } else {
+            try {
+                $commentStmt = $pdo->prepare(
+                    "INSERT INTO comments (ticket_id, user_id, comment_text, is_internal, comment_date)
+                     VALUES (:ticket_id, :user_id, :comment_text, 0, NOW())"
+                );
+                $commentStmt->execute([
+                    ':ticket_id' => $ticketId,
+                    ':user_id' => $userId,
+                    ':comment_text' => $commentTextValue
+                ]);
+                header('Location: view.php?id=' . $ticketId . '&comment=posted');
+                exit;
+            } catch (PDOException $e) {
+                error_log('Engineer comment insert failed: ' . $e->getMessage());
+                $alertError = 'Unable to post your comment right now.';
+            }
+        }
+    }
+}
+
 // Refresh ticket data
 $stmt->execute([':id' => $ticketId]);
 $ticket = $stmt->fetch();
@@ -103,7 +151,7 @@ if (in_array($userRole, ['it_staff', 'admin'])) {
             "SELECT u.user_id, u.full_name, r.role_name
              FROM users u
              JOIN roles r ON r.role_id = u.role_id
-             WHERE r.role_name IN ('it_staff', 'admin') AND u.status = 'Active'
+             WHERE r.role_name IN ('it_staff', 'admin', 'engineer') AND u.status = 'Active'
              ORDER BY u.full_name ASC"
         );
         $staffList = $stListStmt->fetchAll();
@@ -161,7 +209,7 @@ if (empty($history)) {
 // Fetch comments (read-only display)
 $comments = [];
 try {
-    if ($userRole === 'user') {
+    if (in_array($userRole, ['user', 'engineer'])) {
         $commQuery = $pdo->prepare(
             "SELECT c.*, u.full_name, r.role_name
              FROM comments c
@@ -203,6 +251,10 @@ require_once __DIR__ . '/../includes/header.php';
     <?php if ($userRole === 'user'): ?>
       <a href="my_tickets.php" class="text-decoration-none text-muted small fw-semibold">
         &larr; Back to My Tickets
+      </a>
+    <?php elseif ($userRole === 'engineer'): ?>
+      <a href="../dashboard/index.php" class="text-decoration-none text-muted small fw-semibold">
+        &larr; Back to Engineer Dashboard
       </a>
     <?php elseif ($userRole === 'it_staff'): ?>
       <a href="assigned.php" class="text-decoration-none text-muted small fw-semibold me-3">
@@ -270,7 +322,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 
     <!-- Close Ticket Button (Shown ONLY when status is Resolved for the user) -->
-    <?php if ($ticket['status'] === 'Resolved'): ?>
+    <?php if ($ticket['status'] === 'Resolved' && $userRole !== 'engineer'): ?>
       <div>
         <form onsubmit="return false;">
           <button type="button" class="btn btn-success fw-bold px-4 py-2 shadow-sm" onclick="alert('Close Ticket functionality coming soon.')">
@@ -481,7 +533,7 @@ require_once __DIR__ . '/../includes/header.php';
       <?php foreach ($comments as $c): ?>
         <?php
           $cRole = strtolower($c['role_name'] ?? 'user');
-          $isStaff = in_array($cRole, ['admin', 'it_staff']);
+          $isStaff = in_array($cRole, ['admin', 'it_staff', 'engineer']);
           $isInternalNote = !empty($c['is_internal']) && (int)$c['is_internal'] === 1;
 
           if ($isInternalNote) {
@@ -492,7 +544,7 @@ require_once __DIR__ . '/../includes/header.php';
           } elseif ($isStaff) {
               $cardBg    = '#f0f7ff';
               $borderCol = '#bfdbfe';
-              $badgeText = ($cRole === 'admin') ? 'Administrator' : 'IT Staff';
+              $badgeText = ($cRole === 'admin') ? 'Administrator' : (($cRole === 'engineer') ? 'Engineer' : 'IT Staff');
               $badgeClass = 'bg-primary text-white';
           } else {
               $cardBg    = '#ffffff';
@@ -529,8 +581,11 @@ require_once __DIR__ . '/../includes/header.php';
 
   <!-- Add Comment / Internal Note Box -->
   <div class="add-comment-box pt-3 border-top">
-    <h4 class="fs-6 fw-bold text-dark mb-2">Add Response or Note</h4>
-    <form onsubmit="return false;" enctype="multipart/form-data" novalidate>
+    <h4 class="fs-6 fw-bold text-dark mb-2"><?= ($userRole === 'engineer') ? 'Add a Comment' : 'Add Response or Note' ?></h4>
+    <form method="<?= ($userRole === 'engineer') ? 'POST' : 'GET' ?>" action="view.php?id=<?= (int)$ticketId ?>" enctype="multipart/form-data" <?= ($userRole === 'engineer') ? '' : 'onsubmit="return false;"' ?> novalidate>
+      <?php if ($userRole === 'engineer'): ?>
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['engineer_comment_token']) ?>" />
+      <?php endif; ?>
 
       <!-- Staff Option: Public Comment vs Internal Note -->
       <?php if (in_array($userRole, ['it_staff', 'admin'])): ?>
@@ -556,11 +611,12 @@ require_once __DIR__ . '/../includes/header.php';
           id="comment_text"
           name="comment_text"
           rows="3"
-          placeholder="Write your comment or internal staff update..."
+          placeholder="<?= ($userRole === 'engineer') ? 'Describe the fix or add a ticket update...' : 'Write your comment or internal staff update...' ?>"
           required
-        ></textarea>
+        ><?= htmlspecialchars($commentTextValue) ?></textarea>
       </div>
 
+      <?php if ($userRole !== 'engineer'): ?>
       <!-- Optional Attachment for Response / Note -->
       <div class="mb-3">
         <label class="form-label small fw-semibold text-muted mb-1" for="comment_attachment">
@@ -580,11 +636,18 @@ require_once __DIR__ . '/../includes/header.php';
           </button>
         </div>
       </div>
+      <?php endif; ?>
 
       <div class="d-flex justify-content-end">
-        <button type="button" class="btn btn-primary fw-semibold px-4" onclick="alert('Add Comment functionality coming soon.')">
-          <i class="bi bi-send me-1"></i> Post Update
-        </button>
+        <?php if ($userRole === 'engineer'): ?>
+          <button type="submit" class="btn btn-primary fw-semibold px-4">
+            <i class="bi bi-send me-1"></i> Post Comment
+          </button>
+        <?php else: ?>
+          <button type="button" class="btn btn-primary fw-semibold px-4" onclick="alert('Add Comment functionality coming soon.')">
+            <i class="bi bi-send me-1"></i> Post Update
+          </button>
+        <?php endif; ?>
       </div>
     </form>
   </div>

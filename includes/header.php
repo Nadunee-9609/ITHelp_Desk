@@ -94,6 +94,14 @@ if (!empty($userId)) {
           </a>
         </li>
 
+      <?php elseif (($userRole ?? '') === 'engineer'): ?>
+        <li class="nav-item">
+          <a href="<?= $basePath ?>/dashboard/index.php" class="nav-link-custom <?= ($activePage === 'dashboard') ? 'active' : '' ?>">
+            <i class="bi bi-house-door"></i>
+            <span>Dashboard</span>
+          </a>
+        </li>
+
       <?php elseif (($userRole ?? '') === 'it_staff'): ?>
         <!-- IT STAFF TABS: Dashboard, Pending Tickets, My Assigned Tickets, Ticket Details, Reports -->
         <li class="nav-item">

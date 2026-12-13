@@ -186,6 +186,140 @@ if ($userRole === 'user') {
 }
 
 // ═════════════════════════════════════════════════════════════
+// ENGINEER DASHBOARD
+// ═════════════════════════════════════════════════════════════
+elseif ($userRole === 'engineer') {
+    $assignedTickets = [];
+    $ticketCounts = ['total' => 0, 'assigned' => 0, 'in_progress' => 0, 'resolved' => 0];
+    $alertError = '';
+
+    try {
+        $countStmt = $pdo->prepare(
+            "SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END) AS assigned,
+                SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress,
+                SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved
+             FROM tickets
+             WHERE staff_id = :user_id"
+        );
+        $countStmt->execute([':user_id' => $userId]);
+        $countRow = $countStmt->fetch();
+        if ($countRow) {
+            foreach ($ticketCounts as $key => $value) {
+                $ticketCounts[$key] = (int)($countRow[$key] ?? 0);
+            }
+        }
+
+        $ticketsStmt = $pdo->prepare(
+            "SELECT t.ticket_id, t.subject, t.description, t.priority, t.status, t.created_date,
+                    COALESCE(c.category_name, 'General') AS category_name
+             FROM tickets t
+             LEFT JOIN categories c ON c.category_id = t.category_id
+             WHERE t.staff_id = :user_id
+             ORDER BY t.created_date DESC, t.ticket_id DESC"
+        );
+        $ticketsStmt->execute([':user_id' => $userId]);
+        $assignedTickets = $ticketsStmt->fetchAll();
+    } catch (PDOException $e) {
+        error_log('Engineer dashboard query failed: ' . $e->getMessage());
+        $alertError = 'Unable to load your assigned tickets right now.';
+    }
+
+    require_once __DIR__ . '/../includes/header.php';
+    ?>
+    <div class="mb-4">
+      <h1 class="page-title mb-1">Engineer Dashboard</h1>
+      <p class="page-subtitle mb-0">Review tickets assigned to you and post updates after resolving them.</p>
+    </div>
+
+    <?php if ($alertError !== ''): ?>
+      <div class="alert alert-danger" role="alert"><?= htmlspecialchars($alertError) ?></div>
+    <?php endif; ?>
+
+    <div class="row g-3 mb-4">
+      <?php
+        $metricLabels = [
+            'total' => 'Total Assigned',
+            'assigned' => 'Assigned',
+            'in_progress' => 'In Progress',
+            'resolved' => 'Resolved'
+        ];
+        foreach ($metricLabels as $metricKey => $metricLabel):
+      ?>
+        <div class="col-6 col-lg-3">
+          <div class="dashboard-card p-3 h-100">
+            <div class="small text-muted fw-semibold"><?= htmlspecialchars($metricLabel) ?></div>
+            <div class="fs-3 fw-bold text-dark"><?= $ticketCounts[$metricKey] ?></div>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+
+    <div class="dashboard-card p-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h2 class="section-heading mb-0 fs-5">Tickets Assigned to Me</h2>
+          <small class="text-muted">Select a ticket to review its details and add a comment.</small>
+        </div>
+        <span class="badge bg-primary-subtle text-primary"><?= count($assignedTickets) ?> ticket(s)</span>
+      </div>
+      <div class="tickets-table-container table-responsive">
+        <table class="tickets-table">
+          <thead>
+            <tr>
+              <th>Ticket ID</th>
+              <th>Subject</th>
+              <th>Category</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th class="text-center">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php if (empty($assignedTickets)): ?>
+              <tr><td colspan="7" class="text-center py-5 text-muted">
+                <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                No tickets are currently assigned to you.
+              </td></tr>
+            <?php else: ?>
+              <?php foreach ($assignedTickets as $ticket): ?>
+                <?php
+                  $ticketCode = 'INC-' . str_pad($ticket['ticket_id'], 4, '0', STR_PAD_LEFT);
+                  $statusSlug = strtolower(str_replace(' ', '-', $ticket['status']));
+                  $prioritySlug = strtolower($ticket['priority']);
+                ?>
+                <tr>
+                  <td class="td-id"><?= htmlspecialchars($ticketCode) ?></td>
+                  <td class="td-desc">
+                    <div class="fw-semibold text-dark"><?= htmlspecialchars($ticket['subject']) ?></div>
+                    <div class="small text-muted text-truncate" style="max-width: 320px;">
+                      <?= htmlspecialchars($ticket['description']) ?>
+                    </div>
+                  </td>
+                  <td><?= htmlspecialchars($ticket['category_name']) ?></td>
+                  <td><span class="priority-badge priority-<?= htmlspecialchars($prioritySlug) ?>"><?= htmlspecialchars($ticket['priority']) ?></span></td>
+                  <td><span class="status-badge status-<?= htmlspecialchars($statusSlug) ?>"><?= htmlspecialchars($ticket['status']) ?></span></td>
+                  <td class="small text-muted"><?= htmlspecialchars(date('M d, Y', strtotime($ticket['created_date']))) ?></td>
+                  <td class="text-center">
+                    <a class="btn btn-sm btn-outline-primary" href="../tickets/view.php?id=<?= (int)$ticket['ticket_id'] ?>">
+                      <i class="bi bi-eye me-1"></i> View
+                    </a>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <?php
+    require_once __DIR__ . '/../includes/footer.php';
+    exit;
+}
+
+// ═════════════════════════════════════════════════════════════
 // ROLE 2: IT STAFF DASHBOARD
 // ═════════════════════════════════════════════════════════════
 elseif ($userRole === 'it_staff') {

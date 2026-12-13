@@ -15,6 +15,7 @@ if ($userRole !== 'admin') {
 
 $alertSuccess = '';
 $alertError   = '';
+$engineerDesignations = ['Network', 'Application/Bug', 'Hardware'];
 
 // ─────────────────────────────────────────────────────────────
 // 1. Handle Create User
@@ -24,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $email    = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
     $roleId   = (int)($_POST['role_id'] ?? 3);
+    $designation = trim($_POST['designation'] ?? '');
     $status   = in_array($_POST['status'] ?? '', ['Active', 'Inactive']) ? $_POST['status'] : 'Active';
 
     if (empty($fullName) || empty($email) || empty($password)) {
@@ -32,6 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $alertError = 'Please provide a valid email address.';
     } elseif (strlen($password) < 6) {
         $alertError = 'Password must be at least 6 characters.';
+    } elseif ($roleId === 4 && !in_array($designation, $engineerDesignations, true)) {
+        $alertError = 'Please select an Engineer designation.';
     } else {
         try {
             // Check for existing email
@@ -42,15 +46,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             } else {
                 $hash = password_hash($password, PASSWORD_DEFAULT);
                 $ins  = $pdo->prepare(
-                    "INSERT INTO users (full_name, email, password, role_id, status, created_at) 
-                     VALUES (:name, :email, :pass, :role_id, :status, NOW())"
+                    "INSERT INTO users (full_name, email, password, role_id, status, designation, created_at)
+                     VALUES (:name, :email, :pass, :role_id, :status, :designation, NOW())"
                 );
                 $ins->execute([
                     ':name'    => $fullName,
                     ':email'   => $email,
                     ':pass'    => $hash,
                     ':role_id' => $roleId,
-                    ':status'  => $status
+                    ':status'  => $status,
+                    ':designation' => ($roleId === 4) ? $designation : null
                 ]);
                 $alertSuccess = "User account for \"$fullName\" created successfully!";
             }
@@ -174,6 +179,7 @@ if (isset($_GET['delete'])) {
 $roles = [
     ['role_id' => 3, 'role_name' => 'user',     'display_name' => 'User'],
     ['role_id' => 2, 'role_name' => 'it_staff', 'display_name' => 'IT Staff'],
+    ['role_id' => 4, 'role_name' => 'engineer', 'display_name' => 'Engineer'],
     ['role_id' => 1, 'role_name' => 'admin',    'display_name' => 'Admin']
 ];
 
@@ -196,7 +202,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
     <h1 class="page-title mb-1">User Management</h1>
-    <p class="page-subtitle mb-0">Manage User, IT Staff, and Admin roles, account statuses, and credentials.</p>
+    <p class="page-subtitle mb-0">Manage User, IT Staff, Engineer, and Admin roles, account statuses, and credentials.</p>
   </div>
   <button type="button" class="btn btn-primary fw-semibold px-4 py-2" data-bs-toggle="modal" data-bs-target="#addUserModal">
     <i class="bi bi-person-plus me-1"></i> Add User
@@ -242,6 +248,7 @@ require_once __DIR__ . '/../includes/header.php';
               $roleDisplay = 'User';
               if ($rName === 'admin')    { $badgeClass = 'bg-danger text-white'; $roleDisplay = 'Admin'; }
               if ($rName === 'it_staff') { $badgeClass = 'bg-primary text-white'; $roleDisplay = 'IT Staff'; }
+              if ($rName === 'engineer') { $badgeClass = 'bg-info text-dark'; $roleDisplay = 'Engineer'; }
               if ($rName === 'user')     { $badgeClass = 'bg-light text-dark border'; $roleDisplay = 'User'; }
 
               $isActive = ($u['status'] === 'Active');
@@ -349,7 +356,18 @@ require_once __DIR__ . '/../includes/header.php';
             <select class="form-select" id="add_role_id" name="role_id" required>
               <option value="3" selected>User</option>
               <option value="2">IT Staff</option>
+              <option value="4">Engineer</option>
               <option value="1">Admin</option>
+            </select>
+          </div>
+
+          <div class="mb-3 d-none" id="addDesignationGroup">
+            <label class="form-group-label" for="add_designation">Designation</label>
+            <select class="form-select" id="add_designation" name="designation">
+              <option value="">Select Designation</option>
+              <?php foreach ($engineerDesignations as $designationOption): ?>
+                <option value="<?= htmlspecialchars($designationOption) ?>"><?= htmlspecialchars($designationOption) ?></option>
+              <?php endforeach; ?>
             </select>
           </div>
 
@@ -363,7 +381,12 @@ require_once __DIR__ . '/../includes/header.php';
 
           <div class="mb-3">
             <label class="form-group-label" for="add_password">Initial Password</label>
-            <input type="password" class="form-control" id="add_password" name="password" placeholder="At least 6 characters" required />
+            <div class="input-group">
+              <input type="password" class="form-control" id="add_password" name="password" placeholder="At least 6 characters" required />
+              <button type="button" class="btn btn-outline-secondary" id="toggleAddPassword" aria-label="Show password" aria-pressed="false">
+                <i class="bi bi-eye" id="addPasswordEyeIcon" aria-hidden="true"></i>
+              </button>
+            </div>
           </div>
         </div>
         <div class="modal-footer bg-light">
@@ -404,6 +427,7 @@ require_once __DIR__ . '/../includes/header.php';
             <select class="form-select" id="edit_role_id" name="role_id" required>
               <option value="3">User</option>
               <option value="2">IT Staff</option>
+              <option value="4">Engineer</option>
               <option value="1">Admin</option>
             </select>
           </div>
@@ -458,6 +482,33 @@ require_once __DIR__ . '/../includes/header.php';
 
 <script>
   document.addEventListener('DOMContentLoaded', () => {
+    const addRoleSelect = document.getElementById('add_role_id');
+    const designationGroup = document.getElementById('addDesignationGroup');
+    const designationSelect = document.getElementById('add_designation');
+
+    const toggleEngineerDesignation = () => {
+      const isEngineer = addRoleSelect.value === '4';
+      designationGroup.classList.toggle('d-none', !isEngineer);
+      designationSelect.required = isEngineer;
+      if (!isEngineer) {
+        designationSelect.value = '';
+      }
+    };
+
+    addRoleSelect.addEventListener('change', toggleEngineerDesignation);
+    toggleEngineerDesignation();
+
+    const addPasswordInput = document.getElementById('add_password');
+    const addPasswordToggle = document.getElementById('toggleAddPassword');
+    const addPasswordEyeIcon = document.getElementById('addPasswordEyeIcon');
+    addPasswordToggle.addEventListener('click', () => {
+      const showPassword = addPasswordInput.type === 'password';
+      addPasswordInput.type = showPassword ? 'text' : 'password';
+      addPasswordEyeIcon.className = showPassword ? 'bi bi-eye-slash' : 'bi bi-eye';
+      addPasswordToggle.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
+      addPasswordToggle.setAttribute('aria-pressed', showPassword ? 'true' : 'false');
+    });
+
     // Edit User Modal population
     const editModal = document.getElementById('editUserModal');
     if (editModal) {

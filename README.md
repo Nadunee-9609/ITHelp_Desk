@@ -53,3 +53,13 @@ helpdesk/
 3. Import `database/helpdesk_db.sql` into MySQL.
 4. Verify connection credentials in `config/db.php`.
 5. Access `http://localhost/ITHelp_Desk/` in your browser.
+
+To add the Engineer role to an existing installation, run
+`database/add_engineer_role.sql` against MySQL. Admins can then create Engineer
+accounts in User Management; Engineers sign in from the login page and cannot
+register their own accounts. Run `database/add_engineer_designation.sql` as well
+to enable Engineer designations on an existing database. Existing installations
+without a notifications table should also run
+`database/add_ticket_notifications.sql`. Run
+`database/add_ticket_assignment_owner.sql` to track which IT Staff member
+assigned each ticket.

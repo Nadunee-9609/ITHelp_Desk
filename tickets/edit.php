@@ -3,6 +3,12 @@
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
+$userRole = $currentUser['role'] ?? 'user';
+if ($userRole === 'engineer') {
+    header('Location: ../dashboard/index.php');
+    exit;
+}
+
 $ticketId = (int)($_GET['id'] ?? 0);
 if ($ticketId <= 0) {
     header('Location: list.php');
@@ -32,7 +38,13 @@ try {
 // Fetch Assignees
 $assignees = [];
 try {
-    $assigneeStmt = $pdo->query("SELECT user_id, full_name FROM users WHERE role_id IN (1, 2) ORDER BY full_name ASC");
+    $assigneeStmt = $pdo->query(
+        "SELECT u.user_id, u.full_name, r.role_name
+         FROM users u
+         JOIN roles r ON r.role_id = u.role_id
+         WHERE r.role_name IN ('admin', 'it_staff', 'engineer')
+         ORDER BY u.full_name ASC"
+    );
     $assignees = $assigneeStmt->fetchAll();
 } catch (PDOException $e) {}
 
@@ -43,6 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $priority    = trim($_POST['priority'] ?? 'Medium');
     $status      = trim($_POST['status'] ?? 'Open');
     $assignedTo  = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : null;
+    $currentAssigneeId = !empty($ticket['staff_id']) ? (int)$ticket['staff_id'] : null;
+    $assignedBy = ($assignedTo === null)
+        ? null
+        : (($assignedTo !== $currentAssigneeId) ? (int)$currentUser['id'] : ($ticket['assigned_by'] ?? null));
 
     if (empty($subject) || empty($description)) {
         $alertError = 'Please provide both a subject and description.';
@@ -57,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     priority = :priority,
                     status = :status,
                     staff_id = :staff_id,
+                    assigned_by = :assigned_by,
                     resolved_date = " . ($isResolved ? "COALESCE(resolved_date, NOW())" : "NULL") . "
                  WHERE ticket_id = :id"
             );
@@ -67,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':priority'    => $priority,
                 ':status'      => $status,
                 ':staff_id'    => $assignedTo,
+                ':assigned_by' => $assignedBy,
                 ':id'          => $ticketId
             ]);
 
@@ -156,7 +174,7 @@ require_once __DIR__ . '/../includes/header.php';
         <option value="">Unassigned</option>
         <?php foreach ($assignees as $staff): ?>
           <option value="<?= $staff['user_id'] ?>" <?= ($staff['user_id'] == $ticket['staff_id']) ? 'selected' : '' ?>>
-            <?= htmlspecialchars($staff['full_name']) ?>
+            <?= htmlspecialchars($staff['full_name']) ?><?= ($staff['role_name'] === 'engineer') ? ' (Engineer)' : '' ?>
           </option>
         <?php endforeach; ?>
       </select>

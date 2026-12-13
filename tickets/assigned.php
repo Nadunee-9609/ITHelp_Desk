@@ -9,6 +9,10 @@ $userRole = $currentUser['role'] ?? 'user';
 
 // Access Gate: IT Staff & Admin only
 if (!in_array($userRole, ['it_staff', 'admin'])) {
+    if ($userRole === 'engineer') {
+        header('Location: ../dashboard/index.php');
+        exit;
+    }
     header('Location: my_tickets.php');
     exit;
 }
@@ -22,8 +26,8 @@ $searchQuery  = trim($_GET['q'] ?? '');
 
 $validStatuses = ['Assigned', 'In Progress', 'Resolved', 'Closed'];
 
-$whereClauses = ["t.staff_id = :staff_id"];
-$params       = [':staff_id' => $userId];
+$whereClauses = ["(t.staff_id = :assigned_to OR t.assigned_by = :assigned_by)"];
+$params       = [':assigned_to' => $userId, ':assigned_by' => $userId];
 
 if (!empty($filterStatus) && in_array($filterStatus, $validStatuses)) {
     $whereClauses[] = "t.status = :status";
@@ -47,9 +51,9 @@ try {
             SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS c_progress,
             SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS c_resolved
          FROM tickets 
-         WHERE staff_id = :uid"
+         WHERE staff_id = :assigned_to OR assigned_by = :assigned_by"
     );
-    $mStmt->execute([':uid' => $userId]);
+    $mStmt->execute([':assigned_to' => $userId, ':assigned_by' => $userId]);
     $mRow = $mStmt->fetch();
     if ($mRow) {
         $countMetrics['total']       = (int)$mRow['total'];
@@ -75,10 +79,15 @@ try {
             t.resolved_date,
             COALESCE(c.category_name, 'General') AS category_name,
             COALESCE(u.full_name, 'Unknown Caller') AS caller_name,
-            COALESCE(u.email, '') AS caller_email
+            COALESCE(u.email, '') AS caller_email,
+            COALESCE(a.full_name, 'Unassigned') AS assignee_name,
+            a.designation AS assignee_designation,
+            ar.role_name AS assignee_role
          FROM tickets t
          LEFT JOIN categories c ON c.category_id = t.category_id
          LEFT JOIN users u ON u.user_id = t.user_id
+         LEFT JOIN users a ON a.user_id = t.staff_id
+         LEFT JOIN roles ar ON ar.role_id = a.role_id
          $whereSql
          ORDER BY 
             CASE t.status 
@@ -108,7 +117,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h1 class="page-title mb-1">My Assigned Tickets</h1>
-    <p class="page-subtitle mb-0">Manage and resolve tickets actively assigned to your support queue.</p>
+    <p class="page-subtitle mb-0">Manage tickets assigned to you or delegated by you.</p>
   </div>
   <div class="d-flex gap-2">
     <a href="pending.php" class="btn btn-outline-primary fw-semibold px-3 py-2">
@@ -125,7 +134,7 @@ require_once __DIR__ . '/../includes/header.php';
         <i class="bi bi-stack"></i>
       </div>
       <div>
-        <div class="small text-muted fw-semibold">Total Assigned</div>
+        <div class="small text-muted fw-semibold">Total Managed</div>
         <div class="fs-4 fw-bold text-dark"><?= $countMetrics['total'] ?></div>
       </div>
     </div>
@@ -220,7 +229,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="dashboard-card p-4">
   <div class="d-flex justify-content-between align-items-center mb-3">
     <div class="small text-muted">
-      Showing <strong><?= count($tickets) ?></strong> ticket(s) assigned to you
+      Showing <strong><?= count($tickets) ?></strong> ticket(s) assigned to or delegated by you
       <?php if (!empty($filterStatus) || !empty($searchQuery)): ?>
         <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-2">Filtered</span>
       <?php endif; ?>
@@ -236,6 +245,7 @@ require_once __DIR__ . '/../includes/header.php';
         <tr>
           <th style="width: 120px;">Ticket ID</th>
           <th>Subject</th>
+          <th style="width: 180px;">Assignee</th>
           <th style="width: 150px;">Caller</th>
           <th style="width: 140px;">Category</th>
           <th style="width: 110px;">Priority</th>
@@ -246,7 +256,7 @@ require_once __DIR__ . '/../includes/header.php';
       <tbody>
         <?php if (empty($tickets)): ?>
           <tr>
-            <td colspan="7" class="text-center py-5 text-muted">
+            <td colspan="8" class="text-center py-5 text-muted">
               <i class="bi bi-check-circle fs-2 text-success d-block mb-2"></i>
               <?php if (!empty($filterStatus) || !empty($searchQuery)): ?>
                 No assigned tickets match your filter criteria.
@@ -254,7 +264,7 @@ require_once __DIR__ . '/../includes/header.php';
                   <a href="assigned.php" class="btn btn-sm btn-outline-primary">Reset Filters</a>
                 </div>
               <?php else: ?>
-                You currently have no tickets assigned.
+                You currently have no tickets assigned to or delegated by you.
                 <div class="mt-3">
                   <a href="pending.php" class="btn btn-sm btn-primary">
                     <i class="bi bi-inbox me-1"></i> Go to Pending Tickets Queue
@@ -290,6 +300,12 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="text-muted small text-truncate" style="max-width: 320px;">
                   <?= htmlspecialchars($t['description']) ?>
                 </div>
+              </td>
+              <td>
+                <div class="fw-semibold text-dark small"><?= htmlspecialchars($t['assignee_name']) ?></div>
+                <?php if ($t['assignee_role'] === 'engineer' && !empty($t['assignee_designation'])): ?>
+                  <div class="text-muted small">Engineer(<?= htmlspecialchars($t['assignee_designation']) ?>)</div>
+                <?php endif; ?>
               </td>
               <td>
                 <div class="fw-semibold text-dark small"><?= htmlspecialchars($t['caller_name']) ?></div>

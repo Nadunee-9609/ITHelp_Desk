@@ -9,28 +9,134 @@ $userRole = $currentUser['role'] ?? 'user';
 
 // Access Gate: IT Staff & Admin only
 if (!in_array($userRole, ['it_staff', 'admin'])) {
+    if ($userRole === 'engineer') {
+        header('Location: ../dashboard/index.php');
+        exit;
+    }
     header('Location: my_tickets.php');
     exit;
 }
 
 $pageTitle  = 'Pending Tickets';
 $activePage = 'pending_tickets';
+$alertSuccess = '';
+$alertError = '';
+
+if (isset($_GET['assigned']) && $_GET['assigned'] === '1') {
+    $alertSuccess = 'Ticket assigned successfully.';
+}
+
+if (empty($_SESSION['ticket_assignment_token'])) {
+    $_SESSION['ticket_assignment_token'] = bin2hex(random_bytes(32));
+}
 
 // ─────────────────────────────────────────────────────────────
-// Fetch Active Staff Members for Assignment Panel (UI only)
+// Fetch active Admin and Engineer accounts eligible for assignment
 // ─────────────────────────────────────────────────────────────
 $staffList = [];
 try {
     $staffStmt = $pdo->query(
-        "SELECT u.user_id, u.full_name, u.email, r.role_name
+        "SELECT u.user_id, u.full_name, u.email, u.designation, r.role_name
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
-         WHERE r.role_name IN ('it_staff', 'admin') AND u.status = 'Active'
+         WHERE r.role_name IN ('admin', 'engineer')
+           AND u.status = 'Active'
          ORDER BY u.full_name ASC"
     );
     $staffList = $staffStmt->fetchAll();
 } catch (PDOException $e) {
     $staffList = [];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'assign_ticket') {
+    $ticketId = (int)($_POST['ticket_id'] ?? 0);
+    $assigneeId = (int)($_POST['staff_id'] ?? 0);
+    $postedToken = $_POST['csrf_token'] ?? '';
+
+    if (!is_string($postedToken) || !hash_equals($_SESSION['ticket_assignment_token'], $postedToken)) {
+        $alertError = 'Your session expired. Refresh the page and try again.';
+    } elseif ($ticketId <= 0 || $assigneeId <= 0) {
+        $alertError = 'Select a ticket and an assignee before confirming.';
+    } else {
+        try {
+            $pdo->beginTransaction();
+
+            $ticketStmt = $pdo->prepare(
+                "SELECT ticket_id, subject, status, staff_id
+                 FROM tickets
+                 WHERE ticket_id = :ticket_id
+                 FOR UPDATE"
+            );
+            $ticketStmt->execute([':ticket_id' => $ticketId]);
+            $ticket = $ticketStmt->fetch();
+
+            if (!$ticket || !in_array($ticket['status'], ['Open', 'Assigned'], true)) {
+                $pdo->rollBack();
+                $alertError = 'This ticket is no longer available for assignment.';
+            } else {
+                $hasAssignee = false;
+                if (!empty($ticket['staff_id'])) {
+                    $currentAssigneeStmt = $pdo->prepare("SELECT user_id FROM users WHERE user_id = :user_id LIMIT 1");
+                    $currentAssigneeStmt->execute([':user_id' => (int)$ticket['staff_id']]);
+                    $hasAssignee = (bool)$currentAssigneeStmt->fetchColumn();
+                }
+
+                if ($hasAssignee) {
+                    $pdo->rollBack();
+                    $alertError = 'This ticket has already been assigned.';
+                } else {
+                    $assigneeStmt = $pdo->prepare(
+                        "SELECT u.user_id, u.full_name
+                         FROM users u
+                         JOIN roles r ON r.role_id = u.role_id
+                         WHERE u.user_id = :user_id
+                           AND u.status = 'Active'
+                           AND r.role_name IN ('admin', 'engineer')
+                         FOR UPDATE"
+                    );
+                    $assigneeStmt->execute([':user_id' => $assigneeId]);
+                    $assignee = $assigneeStmt->fetch();
+
+                    if (!$assignee) {
+                        $pdo->rollBack();
+                        $alertError = 'The selected assignee is no longer active or eligible.';
+                    } else {
+                        $updateStmt = $pdo->prepare(
+                            "UPDATE tickets
+                             SET staff_id = :staff_id, assigned_by = :assigned_by, status = 'Assigned'
+                             WHERE ticket_id = :ticket_id"
+                        );
+                        $updateStmt->execute([
+                            ':staff_id' => $assigneeId,
+                            ':assigned_by' => $userId,
+                            ':ticket_id' => $ticketId
+                        ]);
+
+                        $ticketCode = 'INC-' . str_pad($ticketId, 4, '0', STR_PAD_LEFT);
+                        $notificationStmt = $pdo->prepare(
+                            "INSERT INTO notifications (user_id, ticket_id, message, is_read, created_at)
+                             VALUES (:user_id, :ticket_id, :message, 0, NOW())"
+                        );
+                        $notificationStmt->execute([
+                            ':user_id' => $assigneeId,
+                            ':ticket_id' => $ticketId,
+                            ':message' => 'Ticket ' . $ticketCode . ' assigned to you: ' . $ticket['subject']
+                        ]);
+
+                        $pdo->commit();
+                        header('Location: pending.php?assigned=1');
+                        exit;
+                    }
+                }
+            }
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Pending ticket assignment failed: ' . $e->getMessage());
+            $alertError = 'Failed to assign ticket: ' . $e->getMessage();
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -196,31 +302,45 @@ require_once __DIR__ . '/../includes/header.php';
       </div>
 
       <div class="modal-body p-4">
-        <div class="p-3 bg-light rounded border mb-3">
-          <span class="badge bg-primary text-uppercase" id="modal_ticket_code">INC-0000</span>
-          <div class="fw-bold text-dark mt-1" id="modal_ticket_subject">Ticket Subject</div>
-        </div>
+        <form method="POST" action="pending.php" id="assignTicketForm">
+          <input type="hidden" name="action" value="assign_ticket" />
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['ticket_assignment_token']) ?>" />
+          <input type="hidden" id="modal_ticket_id" name="ticket_id" value="" />
+          <div class="p-3 bg-light rounded border mb-3">
+            <span class="badge bg-primary text-uppercase" id="modal_ticket_code">INC-0000</span>
+            <div class="fw-bold text-dark mt-1" id="modal_ticket_subject">Ticket Subject</div>
+          </div>
 
-        <div class="mb-3">
-          <label class="form-group-label" for="modal_staff_id">Select Assignee (IT Personnel)</label>
-          <select class="form-select" id="modal_staff_id" name="staff_id">
-            <option value="" disabled selected>-- Select IT Staff Member --</option>
-            <?php foreach ($staffList as $st): ?>
-              <?php $isCurrentUser = ($st['user_id'] == $userId); ?>
-              <option value="<?= $st['user_id'] ?>" <?= $isCurrentUser ? 'selected' : '' ?>>
-                <?= htmlspecialchars($st['full_name']) ?> (<?= ($st['role_name'] === 'admin') ? 'Admin' : 'IT Staff' ?>) <?= $isCurrentUser ? '— (You)' : '' ?>
-              </option>
-            <?php endforeach; ?>
-          </select>
-          <small class="text-muted d-block mt-2">
-            <i class="bi bi-bell-fill text-warning me-1"></i> Once confirmed, ticket status will transition to <strong>Assigned</strong> and an automatic notification will be sent to the technician.
-          </small>
-        </div>
+          <div class="mb-3">
+            <label class="form-group-label" for="modal_staff_id">Select Assignee (Engineer or Admin)</label>
+            <select class="form-select" id="modal_staff_id" name="staff_id" required>
+              <option value="" disabled selected>-- Select Engineer or Admin --</option>
+              <?php foreach ($staffList as $st): ?>
+                <?php $isCurrentUser = ($st['user_id'] == $userId); ?>
+                <?php
+                  $accountLabel = $st['full_name'];
+                  if ($st['role_name'] === 'engineer' && !empty($st['designation'])) {
+                      $designationLabel = 'Engineer(' . $st['designation'] . ')';
+                      $accountLabel = ($st['full_name'] === $designationLabel)
+                          ? $designationLabel
+                          : $st['full_name'] . ' — ' . $designationLabel;
+                  }
+                ?>
+                <option value="<?= $st['user_id'] ?>" <?= $isCurrentUser ? 'selected' : '' ?>>
+                  <?= htmlspecialchars($accountLabel) ?><?= ($st['role_name'] === 'admin') ? ' (Admin)' : '' ?> <?= $isCurrentUser ? '— (You)' : '' ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <small class="text-muted d-block mt-2">
+              <i class="bi bi-bell-fill text-warning me-1"></i> Once confirmed, ticket status will transition to <strong>Assigned</strong> and an automatic notification will be sent to the technician.
+            </small>
+          </div>
+        </form>
       </div>
 
       <div class="modal-footer bg-light">
         <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary btn-sm px-3 fw-bold" onclick="alert('Assign Ticket functionality coming soon.')">
+        <button type="submit" form="assignTicketForm" class="btn btn-primary btn-sm px-3 fw-bold">
           <i class="bi bi-check2-circle me-1"></i> Confirm Assignment
         </button>
       </div>
