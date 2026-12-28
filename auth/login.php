@@ -1,9 +1,20 @@
 <?php
 // login.php — IT Help Desk Login Page
 session_start();
+require_once __DIR__ . '/../includes/helpers.php';
 
-// Already logged in? Redirect.
+// Detect JSON / API request (Postman / API clients)
+$isJsonBody = is_json_body();
+$isApi      = is_api_request();
+
+// Already logged in? Redirect or return JSON.
 if (!empty($_SESSION['user_role'])) {
+    if ($isApi) {
+        send_json([
+            'status'  => 'failed',
+            'message' => 'Already logged in as ' . $_SESSION['user_role'] . '.'
+        ], 200);
+    }
     header('Location: ../dashboard/index.php');
     exit;
 }
@@ -16,12 +27,15 @@ if (isset($_GET['reset']) && $_GET['reset'] == '1') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $emailInput = $_POST['email'] ?? '';
-    $passwordInput = $_POST['password'] ?? '';
-    $roleInput = $_POST['role'] ?? '';
+    $input         = $isJsonBody ? read_json_input() : $_POST;
+    $emailInput    = $input['email'] ?? '';
+    $passwordInput = $input['password'] ?? '';
+    $roleInput     = $input['role'] ?? '';
+
     $email    = is_string($emailInput) ? trim($emailInput) : '';
     $password = is_string($passwordInput) ? $passwordInput : '';
-    $role     = is_string($roleInput) ? $roleInput : '';
+    $role     = is_string($roleInput) ? trim($roleInput) : '';
+    $httpCode = 400;
 
     if ($email === '') {
         $error = 'Email is required.';
@@ -36,35 +50,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         require_once __DIR__ . '/../config/db.php';
 
-        $stmt = $pdo->prepare(
-            "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, u.status, r.role_name
-             FROM users u
-             JOIN roles r ON r.role_id = u.role_id
-             WHERE u.email = :email
-             LIMIT 1"
-        );
-        $stmt->execute([':email' => $email]);
-        $user = $stmt->fetch();
+        try {
+            $stmt = $pdo->prepare(
+                "SELECT u.user_id, u.full_name, u.email, u.password, u.role_id, u.status, r.role_name
+                 FROM users u
+                 JOIN roles r ON r.role_id = u.role_id
+                 WHERE u.email = :email
+                 LIMIT 1"
+            );
+            $stmt->execute([':email' => $email]);
+            $user = $stmt->fetch();
 
-        if ($user && password_verify($password, $user['password'])) {
-            if (isset($user['status']) && $user['status'] === 'Inactive') {
-                $error = 'Your account has been deactivated by an Administrator. Please contact support.';
-            } elseif ($user['role_name'] !== $role) {
-                $error = 'The selected role does not match your account. Please choose the correct role and try again.';
+            if ($user && password_verify($password, $user['password'])) {
+                if (isset($user['status']) && $user['status'] === 'Inactive') {
+                    $error = 'Your account has been deactivated by an Administrator. Please contact support.';
+                    $httpCode = 403;
+                } elseif ($user['role_name'] !== $role) {
+                    $error = 'The selected role does not match your account. Please choose the correct role and try again.';
+                    $httpCode = 403;
+                } else {
+                    session_regenerate_id(true);
+                    $_SESSION['user_id']    = $user['user_id'];
+                    $_SESSION['user_email'] = $user['email'];
+                    $_SESSION['full_name']  = $user['full_name'];
+                    $_SESSION['user_role']  = $user['role_name'];
+                    $_SESSION['role_id']    = $user['role_id'];
+
+                    if ($isApi) {
+                        send_json([
+                            'status'  => 'success',
+                            'message' => 'Login successful! Welcome back, ' . $user['full_name'] . '.',
+                            'user'    => [
+                                'user_id'   => (int)$user['user_id'],
+                                'full_name' => $user['full_name'],
+                                'email'     => $user['email'],
+                                'role'      => $user['role_name'],
+                                'role_id'   => (int)$user['role_id']
+                            ]
+                        ], 200);
+                    }
+
+                    header('Location: ../dashboard/index.php');
+                    exit;
+                }
             } else {
-                session_regenerate_id(true);
-                $_SESSION['user_id']    = $user['user_id'];
-                $_SESSION['user_email'] = $user['email'];
-                $_SESSION['full_name']  = $user['full_name'];
-                $_SESSION['user_role']  = $user['role_name'];
-                $_SESSION['role_id']    = $user['role_id'];
-
-                header('Location: ../dashboard/index.php');
-                exit;
+                $error = 'Invalid email or password. Please try again.';
+                $httpCode = 401;
             }
-        } else {
-            $error = 'Invalid email or password. Please try again.';
+        } catch (PDOException $e) {
+            $error = 'Login failed due to a database error.';
+            $httpCode = 500;
         }
+    }
+
+    if ($isApi && $error !== '') {
+        send_json([
+            'status'  => 'failed',
+            'message' => $error
+        ], $httpCode);
     }
 }
 ?><!DOCTYPE html>
@@ -76,11 +119,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta name="description" content="Login to the IT Help Desk Ticket Support System to manage and track your support tickets." />
 
   <!-- Bootstrap 5 CSS -->
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="../assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
   <!-- Bootstrap Icons -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
-  <!-- Google Font -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <style>
     /* ─── CSS Custom Properties ─────────────────────────────── */
@@ -108,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      font-family: 'Inter', sans-serif;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -232,6 +273,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     @keyframes pulse {
       0%, 100% { transform: scale(1);    opacity: 1;    }
       50%       { transform: scale(1.08); opacity: 0.85; }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-6px); }
+      80% { transform: translateX(6px); }
     }
 
     /* ─── Right Panel ───────────────────────────────────────── */
@@ -371,7 +419,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       padding: 13px 44px 13px 18px;
       font-size: 0.875rem;
       color: var(--text-dark);
-      font-family: 'Inter', sans-serif;
+      font-family: inherit;
       transition: var(--transition);
       width: 100%;
       outline: none;
@@ -382,6 +430,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .input-group-custom .form-select {
       background-image: none; /* remove default arrow */
       cursor: pointer;
+    }
+
+    .input-group-custom .form-control.is-invalid,
+    .input-group-custom .form-select.is-invalid:not([multiple]):not([size]) {
+      background-image: none;
     }
 
     .input-group-custom .form-control::placeholder { color: var(--text-muted); }
@@ -407,12 +460,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .input-group-custom:focus-within .field-icon { color: var(--blue-light); }
 
     /* toggle password icon — make it clickable */
-    .input-group-custom .field-icon.toggle-pw {
+    .input-group-custom button.field-icon.toggle-pw {
       pointer-events: auto;
       cursor: pointer;
       z-index: 5;
+      border: 0;
+      padding: 0;
+      background: transparent;
     }
-    .input-group-custom .field-icon.toggle-pw:hover {
+    .input-group-custom button.field-icon.toggle-pw:hover,
+    .input-group-custom button.field-icon.toggle-pw:focus-visible {
       color: var(--blue-light);
     }
 
@@ -464,12 +521,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       border-radius: var(--radius-sm);
       font-size: 0.95rem;
       font-weight: 700;
-      font-family: 'Inter', sans-serif;
+      font-family: inherit;
       letter-spacing: 0.3px;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 8px;
       transition: var(--transition);
       box-shadow: 0 6px 20px rgba(30, 63, 174, 0.35);
       position: relative;
@@ -494,10 +552,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
     /* ─── Loading spinner inside button ─────────────────────── */
-    .btn-login .spinner-border {
-      width: 1rem; height: 1rem;
-      border-width: 2px;
-    }
+    .btn-login .spinner-border { width: 1rem; height: 1rem; }
+
+    .shake { animation: shake 0.4s ease; }
 
     /* ─── Responsive ────────────────────────────────────────── */
     @media (max-width: 768px) {
@@ -530,8 +587,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   ══════════════════════════════════════ -->
   <div class="left-panel">
     <!-- Floating bubbles -->
-    <div class="bubble bubble-sm b3"><i class="bi bi-envelope-fill"></i></div>
-    <div class="bubble bubble-sm b4"><i class="bi bi-chat-dots-fill"></i></div>
+    <div class="bubble bubble-sm b3" aria-hidden="true">@</div>
+    <div class="bubble bubble-sm b4" aria-hidden="true">...</div>
 
     <div class="mb-3 text-center">
       <div class="d-inline-flex align-items-center justify-content-center bg-white px-3 py-2 rounded-3 shadow-sm">
@@ -551,12 +608,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
 
     <div class="illustration-wrap">
-      <img
-        src="https://cdn.jsdelivr.net/gh/Stuk/jszip@master/vendor/bootstrap/img/glyphicons-halflings.png"
-        alt="IT Support Agent Illustration"
-        onerror="this.style.display='none'"
-        style="display:none"
-      />
       <!-- Inline SVG illustration (no external dependency) -->
       <svg viewBox="0 0 320 240" xmlns="http://www.w3.org/2000/svg" fill="none" aria-label="IT support agent illustration">
         <!-- Desk -->
@@ -662,13 +713,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <!-- PHP alerts -->
       <?php if ($error): ?>
         <div class="alert-custom alert-danger-custom" role="alert" id="errorAlert">
-          <i class="bi bi-exclamation-circle-fill"></i>
+          <span aria-hidden="true">!</span>
           <?= htmlspecialchars($error) ?>
         </div>
       <?php endif; ?>
       <?php if ($success): ?>
         <div class="alert-custom alert-success-custom" role="alert" id="successAlert">
-          <i class="bi bi-check-circle-fill"></i>
+          <span aria-hidden="true">+</span>
           <?= htmlspecialchars($success) ?>
         </div>
       <?php endif; ?>
@@ -684,11 +735,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             id="email"
             name="email"
             placeholder="Email Address"
-            value="<?= htmlspecialchars($_POST['email'] ?? '') ?>"
+            value="<?= htmlspecialchars(is_string($_POST['email'] ?? null) ? $_POST['email'] : '', ENT_QUOTES, 'UTF-8') ?>"
             autocomplete="email"
+            aria-describedby="emailError"
             required
           />
-          <span class="field-icon"><i class="bi bi-envelope"></i></span>
+          <span class="field-icon" aria-hidden="true"><i class="bi bi-envelope"></i></span>
           <div class="invalid-feedback" id="emailError"></div>
         </div>
 
@@ -701,11 +753,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             name="password"
             placeholder="Password"
             autocomplete="current-password"
+            aria-describedby="passwordError"
             required
           />
-          <span class="field-icon toggle-pw" id="togglePw" title="Show / Hide password" tabindex="0" role="button" aria-label="Toggle password visibility">
-            <i class="bi bi-lock" id="pwIcon"></i>
-          </span>
+          <button type="button" class="field-icon toggle-pw" id="togglePw" aria-label="Show password" aria-pressed="false">
+            <i class="bi bi-lock" id="pwIcon" aria-hidden="true"></i>
+          </button>
           <div class="invalid-feedback" id="passwordError"></div>
         </div>
 
@@ -718,7 +771,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <option value="engineer" <?= (($_POST['role'] ?? '') === 'engineer') ? 'selected' : '' ?>>Engineer</option>
             <option value="admin"    <?= (($_POST['role'] ?? '') === 'admin')    ? 'selected' : '' ?>>Admin</option>
           </select>
-          <span class="field-icon"><i class="bi bi-person-badge"></i></span>
+          <span class="field-icon" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
           <div class="invalid-feedback" id="roleError"></div>
         </div>
 
@@ -734,7 +787,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- Submit -->
         <button type="submit" class="btn-login" id="loginBtn">
           <span id="btnText">Sign in</span>
-          <i class="bi bi-arrow-clockwise spin d-none" id="btnIcon"></i>
+          <span class="spinner-border spinner-border-sm d-none" id="btnSpinner" aria-hidden="true"></span>
         </button>
 
       </form>
@@ -744,7 +797,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div><!-- /.login-wrapper -->
 
 <!-- Bootstrap 5 JS -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/validation.js"></script>
 
 <script>
   "use strict";
@@ -757,35 +811,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   function togglePassword() {
     const isHidden = pwInput.type === 'password';
     pwInput.type   = isHidden ? 'text' : 'password';
-    pwIcon.className = isHidden ? 'bi bi-unlock' : 'bi bi-lock';
+    pwIcon.classList.toggle('bi-lock', !isHidden);
+    pwIcon.classList.toggle('bi-unlock', isHidden);
     togglePw.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    togglePw.setAttribute('aria-pressed', String(isHidden));
   }
 
   togglePw.addEventListener('click', togglePassword);
-  togglePw.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePassword(); } });
 
   /* ── Client-side validation ─────────────────────────────── */
   const loginForm = document.getElementById('loginForm');
   const loginBtn  = document.getElementById('loginBtn');
   const btnText   = document.getElementById('btnText');
-  const btnArrow  = document.getElementById('btnArrow');
-  const btnIcon   = document.getElementById('btnIcon');
+  const btnSpinner = document.getElementById('btnSpinner');
 
   const emailInput = document.getElementById('email');
   const roleSelect = document.getElementById('role');
 
   function setError(inputEl, errorId, message) {
-    inputEl.style.borderColor = '#dc3545';
-    inputEl.style.background  = '#fff8f8';
+    inputEl.classList.add('is-invalid');
+    inputEl.setAttribute('aria-invalid', 'true');
     const el = document.getElementById(errorId);
-    if (el) { el.textContent = message; el.style.display = 'block'; el.style.color = '#dc3545'; el.style.fontSize = '0.78rem'; el.style.marginTop = '4px'; }
+    if (el) {
+      el.textContent = message;
+      el.classList.add('d-block');
+    }
   }
 
   function clearError(inputEl, errorId) {
-    inputEl.style.borderColor = '';
-    inputEl.style.background  = '';
+    inputEl.classList.remove('is-invalid');
+    inputEl.removeAttribute('aria-invalid');
     const el = document.getElementById(errorId);
-    if (el) { el.textContent = ''; el.style.display = 'none'; }
+    if (el) {
+      el.textContent = '';
+      el.classList.remove('d-block');
+    }
   }
 
   /* Real-time feedback */
@@ -797,19 +857,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
   });
 
-  /* Password strength rules */
-  function validatePassword(val) {
-    if (!val)                                          return '';
-    if (val.length < 8 || val.length > 12)             return 'Password must be 8–12 characters long.';
-    if (!/[A-Z]/.test(val))                            return 'Add at least one uppercase letter (A–Z).';
-    if (!/[a-z]/.test(val))                            return 'Add at least one lowercase letter (a–z).';
-    if (!/[0-9]/.test(val))                            return 'Add at least one number (0–9).';
-    if (!/[\W_]/.test(val))                            return 'Add at least one special character (e.g. @, #, $, !).';
-    return null; // valid
-  }
-
   pwInput.addEventListener('input', () => {
-    const msg = validatePassword(pwInput.value);
+    const msg = validatePasswordRules(pwInput.value);
     if (msg) {
       setError(pwInput, 'passwordError', msg);
     } else {
@@ -837,7 +886,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       setError(pwInput, 'passwordError', 'Password is required.');
       valid = false;
     } else {
-      const pwMsg = validatePassword(pwInput.value);
+      const pwMsg = validatePasswordRules(pwInput.value);
       if (pwMsg) {
         setError(pwInput, 'passwordError', pwMsg);
         valid = false;
@@ -857,33 +906,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       e.preventDefault();
       /* Shake animation on card */
       const card = document.querySelector('.login-card');
-      card.style.animation = 'none';
-      card.offsetHeight; // reflow
-      card.style.animation = 'shake 0.4s ease';
+      card.classList.remove('shake');
+      void card.offsetWidth;
+      card.classList.add('shake');
       return;
     }
 
     /* Show loading state */
-    loginBtn.disabled  = true;
+    loginBtn.disabled = true;
+    loginBtn.setAttribute('aria-busy', 'true');
     btnText.textContent = 'Signing in…';
-    btnIcon.className  = 'bi bi-arrow-clockwise spin';
+    btnSpinner.classList.remove('d-none');
   });
-
-  /* Shake keyframes injected dynamically */
-  const styleSheet = document.styleSheets[0];
-  styleSheet.insertRule(`
-    @keyframes shake {
-      0%,100%{ transform: translateX(0); }
-      20%    { transform: translateX(-8px); }
-      40%    { transform: translateX(8px); }
-      60%    { transform: translateX(-6px); }
-      80%    { transform: translateX(6px); }
-    }`, styleSheet.cssRules.length);
-
-  styleSheet.insertRule(`
-    .spin { animation: spin 0.8s linear infinite; display: inline-block; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-  `, styleSheet.cssRules.length);
 
   /* Auto-dismiss PHP error alert after 6 s */
   const errAlert = document.getElementById('errorAlert');

@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS comments (
     ticket_id    INT UNSIGNED NOT NULL,
     user_id      INT UNSIGNED NOT NULL,
     comment_text TEXT NOT NULL,
+    attachment   VARCHAR(255) NULL,
     is_internal  TINYINT(1) NOT NULL DEFAULT 0,
     comment_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_comments_ticket FOREIGN KEY (ticket_id) REFERENCES tickets(ticket_id) ON DELETE CASCADE,

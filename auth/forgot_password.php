@@ -9,6 +9,7 @@ if (!empty($_SESSION['user_role'])) {
 }
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/helpers.php';
 
 $error   = '';
 $success = '';
@@ -86,20 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (empty($newPassword) || empty($confirmPassword)) {
             $error = 'Please enter and confirm your new password.';
             $step = 2;
-        } elseif (strlen($newPassword) < 8 || strlen($newPassword) > 12) {
-            $error = 'Password must be 8–12 characters long.';
-            $step = 2;
-        } elseif (!preg_match('/[A-Z]/', $newPassword)) {
-            $error = 'Password must contain at least one uppercase letter (A–Z).';
-            $step = 2;
-        } elseif (!preg_match('/[a-z]/', $newPassword)) {
-            $error = 'Password must contain at least one lowercase letter (a–z).';
-            $step = 2;
-        } elseif (!preg_match('/[0-9]/', $newPassword)) {
-            $error = 'Password must contain at least one number (0–9).';
-            $step = 2;
-        } elseif (!preg_match('/[\W_]/', $newPassword)) {
-            $error = 'Password must contain at least one special character (e.g. @, #, $, !).';
+        } elseif (($pwErr = validate_password_strength($newPassword)) !== null) {
+            $error = $pwErr;
             $step = 2;
         } elseif ($newPassword !== $confirmPassword) {
             $error = 'Password and Confirm Password do not match.';
@@ -628,24 +617,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <!-- Bootstrap 5 JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/validation.js"></script>
 
 <script>
-  // Toggle password visibility
-  function setupToggle(toggleId, inputId, iconId) {
-    const toggle = document.getElementById(toggleId);
-    const input  = document.getElementById(inputId);
-    const icon   = document.getElementById(iconId);
-    if (!toggle || !input || !icon) return;
-
-    toggle.addEventListener('click', () => {
-      const isPassword = input.type === 'password';
-      input.type = isPassword ? 'text' : 'password';
-      icon.className = isPassword ? 'bi bi-unlock' : 'bi bi-lock';
-    });
-  }
-
-  setupToggle('toggleNewPw', 'new_password', 'newPwIcon');
-  setupToggle('toggleConfirmPw', 'confirm_password', 'confirmPwIcon');
+  setupPasswordToggle('toggleNewPw', 'new_password', 'newPwIcon');
+  setupPasswordToggle('toggleConfirmPw', 'confirm_password', 'confirmPwIcon');
 
   // Password strength checker
   const pwInput = document.getElementById('new_password');

@@ -6,10 +6,7 @@ if (session_status() === PHP_SESSION_NONE) {
 
 $pageTitle  = $pageTitle ?? 'IT Help Desk';
 $activePage = $activePage ?? 'dashboard';
-
-// Determine base URL dynamically
-$scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME']));
-$basePath  = '/ITHelp_Desk';
+$basePath   = '/ITHelp_Desk';
 
 $fullName = $_SESSION['full_name'] ?? 'User';
 $email    = $_SESSION['user_email'] ?? '';
@@ -51,7 +48,7 @@ if (!empty($userId)) {
   <!-- Google Font: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <!-- Custom Helpdesk Styles -->
-  <link rel="stylesheet" href="<?= $basePath ?>/assets/css/style.css?v=2.2" />
+  <link rel="stylesheet" href="<?= $basePath ?>/assets/css/style.css?v=2.4" />
 </head>
 <body>
 

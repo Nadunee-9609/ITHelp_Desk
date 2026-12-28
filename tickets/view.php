@@ -13,6 +13,8 @@ $commentTextValue = '';
 
 if (isset($_GET['comment']) && $_GET['comment'] === 'posted') {
     $alertSuccess = 'Your comment was posted successfully.';
+} elseif (isset($_GET['status']) && $_GET['status'] === 'updated') {
+    $alertSuccess = 'Ticket status updated successfully.';
 }
 
 // 1. Resolve Ticket ID
@@ -103,6 +105,175 @@ if ($userRole === 'engineer' && (int)$ticket['staff_id'] !== $userId) {
 // Save as last viewed ticket in session
 $_SESSION['last_viewed_ticket'] = $ticketId;
 
+if ($userRole === 'user') {
+    if (empty($_SESSION['user_comment_token'])) {
+        $_SESSION['user_comment_token'] = bin2hex(random_bytes(32));
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $postedToken = $_POST['csrf_token'] ?? '';
+        $action = $_POST['action'] ?? '';
+        $commentInput = $_POST['comment_text'] ?? '';
+
+        if (!is_string($postedToken) || !hash_equals($_SESSION['user_comment_token'], $postedToken)) {
+            $alertError = 'Your session expired. Refresh the page and try again.';
+        } elseif ($action === 'update_status') {
+            $newStatus = $_POST['new_status'] ?? '';
+            $allowedStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
+            $oldStatus = (string)$ticket['status'];
+
+            if (!is_string($newStatus) || !in_array($newStatus, $allowedStatuses, true)) {
+                $alertError = 'Please select a valid ticket status.';
+            } elseif ($oldStatus === 'Closed') {
+                $alertError = 'Closed tickets cannot be updated.';
+            } elseif ($newStatus === $oldStatus) {
+                $alertError = 'The ticket status is already ' . $newStatus . '.';
+            } elseif ($newStatus === 'Closed' && $oldStatus !== 'Resolved') {
+                $alertError = 'Only resolved tickets can be closed.';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $resolvedStatuses = ['Resolved', 'Closed'];
+                    if (in_array($newStatus, $resolvedStatuses, true)) {
+                        $statusStmt = $pdo->prepare(
+                            "UPDATE tickets
+                             SET status = :status, resolved_date = COALESCE(resolved_date, NOW())
+                             WHERE ticket_id = :id AND user_id = :user_id AND status = :old_status"
+                        );
+                    } else {
+                        $statusStmt = $pdo->prepare(
+                            "UPDATE tickets
+                             SET status = :status, resolved_date = NULL
+                             WHERE ticket_id = :id AND user_id = :user_id AND status = :old_status"
+                        );
+                    }
+                    $statusStmt->execute([
+                        ':status'     => $newStatus,
+                        ':id'         => $ticketId,
+                        ':user_id'    => $userId,
+                        ':old_status' => $oldStatus
+                    ]);
+
+                    if ($statusStmt->rowCount() !== 1) {
+                        $pdo->rollBack();
+                        $alertError = 'The ticket status changed. Refresh the page and try again.';
+                    } else {
+                        $historyStmt = $pdo->prepare(
+                            "INSERT INTO ticket_history (ticket_id, old_status, new_status, changed_by, changed_date, notes)
+                             VALUES (:ticket_id, :old_status, :new_status, :changed_by, NOW(), :notes)"
+                        );
+                        $historyStmt->execute([
+                            ':ticket_id'  => $ticketId,
+                            ':old_status' => $oldStatus,
+                            ':new_status' => $newStatus,
+                            ':changed_by' => $userId,
+                            ':notes'      => "Status changed from {$oldStatus} to {$newStatus} by {$fullName} (Caller)"
+                        ]);
+
+                        $pdo->commit();
+                        header('Location: view.php?id=' . $ticketId . '&status=updated');
+                        exit;
+                    }
+                } catch (PDOException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log('User ticket status update failed: ' . $e->getMessage());
+                    $alertError = 'Unable to update ticket status right now.';
+                }
+            }
+        } elseif ($action !== 'add_comment') {
+            $alertError = 'Please submit a valid comment.';
+        } elseif (!is_string($commentInput) || trim($commentInput) === '') {
+            $alertError = 'Please enter a comment before posting.';
+        } elseif (mb_strlen(trim($commentInput)) > 5000) {
+            $commentTextValue = trim($commentInput);
+            $alertError = 'Comments must be 5,000 characters or fewer.';
+        } else {
+            $commentTextValue = trim($commentInput);
+            $attachmentFilename = null;
+            $attachmentPath = null;
+            $upload = $_FILES['comment_attachment'] ?? null;
+
+            if ($upload !== null) {
+                if (!is_array($upload) || !isset($upload['error']) || !is_int($upload['error'])) {
+                    $alertError = 'The attachment could not be uploaded. Please try again.';
+                } elseif ($upload['error'] !== UPLOAD_ERR_NO_FILE) {
+                    $maxFileSize = 5 * 1024 * 1024;
+                    $uploadName = $upload['name'] ?? '';
+                    $uploadTmpName = $upload['tmp_name'] ?? '';
+                    $uploadSize = $upload['size'] ?? 0;
+                    $fileExtension = is_string($uploadName)
+                        ? strtolower(pathinfo(basename($uploadName), PATHINFO_EXTENSION))
+                        : '';
+                    $allowedMimeTypes = [
+                        'jpg'  => ['image/jpeg'],
+                        'jpeg' => ['image/jpeg'],
+                        'png'  => ['image/png'],
+                        'pdf'  => ['application/pdf'],
+                        'txt'  => ['text/plain'],
+                        'log'  => ['text/plain']
+                    ];
+
+                    if ($upload['error'] !== UPLOAD_ERR_OK) {
+                        $alertError = 'The attachment could not be uploaded. Please select a smaller file and try again.';
+                    } elseif (!is_string($uploadTmpName) || !is_uploaded_file($uploadTmpName)) {
+                        $alertError = 'The selected attachment is invalid.';
+                    } elseif (!is_int($uploadSize) || $uploadSize <= 0 || $uploadSize > $maxFileSize) {
+                        $alertError = 'Attachments must be 5 MB or smaller.';
+                    } elseif (!isset($allowedMimeTypes[$fileExtension])) {
+                        $alertError = 'Attach a JPG, PNG, PDF, TXT, or LOG file.';
+                    } else {
+                        $fileInfo = new finfo(FILEINFO_MIME_TYPE);
+                        $mimeType = $fileInfo->file($uploadTmpName);
+
+                        if (!is_string($mimeType) || !in_array($mimeType, $allowedMimeTypes[$fileExtension], true)) {
+                            $alertError = 'The attachment type does not match the selected file.';
+                        } else {
+                            $uploadDirectory = __DIR__ . '/../uploads/comment_attachments';
+                            if (!is_dir($uploadDirectory) && !mkdir($uploadDirectory, 0755, true) && !is_dir($uploadDirectory)) {
+                                $alertError = 'Unable to save the attachment right now.';
+                            } else {
+                                $attachmentFilename = 'comment_' . $ticketId . '_' . bin2hex(random_bytes(8)) . '.' . $fileExtension;
+                                $attachmentPath = $uploadDirectory . DIRECTORY_SEPARATOR . $attachmentFilename;
+
+                                if (!move_uploaded_file($uploadTmpName, $attachmentPath)) {
+                                    $attachmentFilename = null;
+                                    $attachmentPath = null;
+                                    $alertError = 'Unable to save the attachment right now.';
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ($alertError === '') {
+                try {
+                    $commentStmt = $pdo->prepare(
+                        "INSERT INTO comments (ticket_id, user_id, comment_text, attachment, is_internal, comment_date)
+                         VALUES (:ticket_id, :user_id, :comment_text, :attachment, 0, NOW())"
+                    );
+                    $commentStmt->execute([
+                        ':ticket_id'    => $ticketId,
+                        ':user_id'      => $userId,
+                        ':comment_text' => $commentTextValue,
+                        ':attachment'   => $attachmentFilename
+                    ]);
+                    header('Location: view.php?id=' . $ticketId . '&comment=posted');
+                    exit;
+                } catch (PDOException $e) {
+                    if ($attachmentPath !== null && is_file($attachmentPath) && !unlink($attachmentPath)) {
+                        error_log('Unable to remove orphaned comment attachment: ' . $attachmentPath);
+                    }
+                    error_log('User comment insert failed: ' . $e->getMessage());
+                    $alertError = 'Unable to post your comment right now.';
+                }
+            }
+        }
+    }
+}
+
 if ($userRole === 'engineer') {
     if (empty($_SESSION['engineer_comment_token'])) {
         $_SESSION['engineer_comment_token'] = bin2hex(random_bytes(32));
@@ -110,30 +281,106 @@ if ($userRole === 'engineer') {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $postedToken = $_POST['csrf_token'] ?? '';
-        $commentTextValue = trim($_POST['comment_text'] ?? '');
+        $action      = $_POST['action'] ?? 'add_comment';
 
-        if (!hash_equals($_SESSION['engineer_comment_token'], $postedToken)) {
+        if (!is_string($postedToken) || !hash_equals($_SESSION['engineer_comment_token'], $postedToken)) {
             $alertError = 'Your session expired. Refresh the page and try again.';
-        } elseif ($commentTextValue === '') {
-            $alertError = 'Please enter a comment before posting.';
-        } elseif (mb_strlen($commentTextValue) > 5000) {
-            $alertError = 'Comments must be 5,000 characters or fewer.';
+        } elseif ($action === 'update_status') {
+            $newStatus       = trim((string)($_POST['new_status'] ?? ''));
+            $allowedStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
+            $oldStatus       = (string)$ticket['status'];
+
+            if ($oldStatus === 'Closed') {
+                $alertError = 'Closed tickets cannot be updated.';
+            } elseif (!in_array($newStatus, $allowedStatuses, true)) {
+                $alertError = 'Please select a valid ticket status.';
+            } elseif ($newStatus === $oldStatus) {
+                $alertError = 'The ticket status is already ' . $newStatus . '.';
+            } elseif ($newStatus === 'Closed' && $oldStatus !== 'Resolved') {
+                $alertError = 'Only resolved tickets can be closed.';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+
+                    if (in_array($newStatus, ['Resolved', 'Closed'], true)) {
+                        $upStmt = $pdo->prepare(
+                            "UPDATE tickets
+                             SET status = :status, resolved_date = COALESCE(resolved_date, NOW())
+                             WHERE ticket_id = :id AND staff_id = :staff_id"
+                        );
+                    } else {
+                        $upStmt = $pdo->prepare(
+                            "UPDATE tickets
+                             SET status = :status, resolved_date = NULL
+                             WHERE ticket_id = :id AND staff_id = :staff_id"
+                        );
+                    }
+                    $upStmt->execute([
+                        ':status'   => $newStatus,
+                        ':id'       => $ticketId,
+                        ':staff_id' => $userId
+                    ]);
+
+                    $histStmt = $pdo->prepare(
+                        "INSERT INTO ticket_history (ticket_id, old_status, new_status, changed_by, changed_date, notes)
+                         VALUES (:tid, :old_st, :new_st, :uid, NOW(), :notes)"
+                    );
+                    $histStmt->execute([
+                        ':tid'    => $ticketId,
+                        ':old_st' => $oldStatus,
+                        ':new_st' => $newStatus,
+                        ':uid'    => $userId,
+                        ':notes'  => "Status changed from {$oldStatus} to {$newStatus} by {$fullName} (Engineer)"
+                    ]);
+
+                    if (!empty($ticket['user_id']) && (int)$ticket['user_id'] !== $userId) {
+                        $ticketCode = format_ticket_code($ticketId);
+                        $notifStmt = $pdo->prepare(
+                            "INSERT INTO notifications (user_id, ticket_id, message, is_read, created_at)
+                             VALUES (:uid, :tid, :msg, 0, NOW())"
+                        );
+                        $notifStmt->execute([
+                            ':uid' => (int)$ticket['user_id'],
+                            ':tid' => $ticketId,
+                            ':msg' => "Your ticket {$ticketCode} status has been updated to {$newStatus}."
+                        ]);
+                    }
+
+                    $pdo->commit();
+                    header('Location: view.php?id=' . $ticketId . '&status=updated');
+                    exit;
+                } catch (PDOException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log('Engineer status update failed: ' . $e->getMessage());
+                    $alertError = 'Unable to update ticket status right now.';
+                }
+            }
         } else {
-            try {
-                $commentStmt = $pdo->prepare(
-                    "INSERT INTO comments (ticket_id, user_id, comment_text, is_internal, comment_date)
-                     VALUES (:ticket_id, :user_id, :comment_text, 0, NOW())"
-                );
-                $commentStmt->execute([
-                    ':ticket_id' => $ticketId,
-                    ':user_id' => $userId,
-                    ':comment_text' => $commentTextValue
-                ]);
-                header('Location: view.php?id=' . $ticketId . '&comment=posted');
-                exit;
-            } catch (PDOException $e) {
-                error_log('Engineer comment insert failed: ' . $e->getMessage());
-                $alertError = 'Unable to post your comment right now.';
+            $commentTextValue = trim($_POST['comment_text'] ?? '');
+
+            if ($commentTextValue === '') {
+                $alertError = 'Please enter a comment before posting.';
+            } elseif (mb_strlen($commentTextValue) > 5000) {
+                $alertError = 'Comments must be 5,000 characters or fewer.';
+            } else {
+                try {
+                    $commentStmt = $pdo->prepare(
+                        "INSERT INTO comments (ticket_id, user_id, comment_text, is_internal, comment_date)
+                         VALUES (:ticket_id, :user_id, :comment_text, 0, NOW())"
+                    );
+                    $commentStmt->execute([
+                        ':ticket_id'    => $ticketId,
+                        ':user_id'      => $userId,
+                        ':comment_text' => $commentTextValue
+                    ]);
+                    header('Location: view.php?id=' . $ticketId . '&comment=posted');
+                    exit;
+                } catch (PDOException $e) {
+                    error_log('Engineer comment insert failed: ' . $e->getMessage());
+                    $alertError = 'Unable to post your comment right now.';
+                }
             }
         }
     }
@@ -293,7 +540,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <!-- ══════════════════════════════════════════
      1. HEADER: Ticket ID, Status, Assignee
-     (+ Close Ticket button shown only when Resolved for caller)
+     (+ caller status controls)
 ══════════════════════════════════════════ -->
 <div class="dashboard-card mb-4 p-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -321,8 +568,31 @@ require_once __DIR__ . '/../includes/header.php';
       </div>
     </div>
 
-    <!-- Close Ticket Button (Shown ONLY when status is Resolved for the user) -->
-    <?php if ($ticket['status'] === 'Resolved' && $userRole !== 'engineer'): ?>
+    <?php if ($userRole === 'user'): ?>
+      <div class="ticket-user-status-wrap">
+        <?php if ($ticket['status'] === 'Closed'): ?>
+          <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+            <i class="bi bi-check2-circle me-1"></i> Closed
+          </span>
+        <?php else: ?>
+          <form method="POST" action="view.php?id=<?= (int)$ticketId ?>" class="ticket-user-status-form">
+            <input type="hidden" name="action" value="update_status" />
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['user_comment_token']) ?>" />
+            <label class="form-label mb-0 fw-semibold text-dark" for="user_ticket_status">Status:</label>
+            <select name="new_status" id="user_ticket_status" class="form-select form-select-sm" required>
+              <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>New</option>
+              <option value="Assigned" <?= ($ticket['status'] === 'Assigned') ? 'selected' : '' ?>>Assigned</option>
+              <option value="In Progress" <?= ($ticket['status'] === 'In Progress') ? 'selected' : '' ?>>In Progress</option>
+              <option value="Resolved" <?= ($ticket['status'] === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
+              <option value="Closed" <?= ($ticket['status'] === 'Closed') ? 'selected' : '' ?>>Closed</option>
+            </select>
+            <button type="submit" class="btn btn-primary fw-bold px-3 py-2 shadow-sm">
+              <i class="bi bi-check2-circle me-1"></i> Update Status
+            </button>
+          </form>
+        <?php endif; ?>
+      </div>
+    <?php elseif ($ticket['status'] === 'Resolved' && $userRole !== 'engineer'): ?>
       <div>
         <form onsubmit="return false;">
           <button type="button" class="btn btn-success fw-bold px-4 py-2 shadow-sm" onclick="alert('Close Ticket functionality coming soon.')">
@@ -398,6 +668,43 @@ require_once __DIR__ . '/../includes/header.php';
           </div>
         </div>
       </div>
+    </div>
+  </div>
+<?php elseif ($userRole === 'engineer'): ?>
+  <div class="card border-0 shadow-sm rounded-3 mb-4 p-4" style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-left: 4px solid #2563eb !important;">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-arrow-repeat text-primary fs-5"></i>
+        <h3 class="fs-6 fw-bold text-dark mb-0">Update Ticket Status</h3>
+      </div>
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Engineer Actions</span>
+    </div>
+
+    <div class="p-3 bg-white rounded border">
+      <?php if ($ticket['status'] === 'Closed'): ?>
+        <div class="text-muted small mb-0">
+          <i class="bi bi-lock-fill me-1"></i> This ticket has already been <strong>Closed</strong>.
+        </div>
+      <?php else: ?>
+        <form method="POST" action="view.php?id=<?= (int)$ticketId ?>" class="d-flex flex-wrap gap-2 align-items-center">
+          <input type="hidden" name="action" value="update_status" />
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['engineer_comment_token']) ?>" />
+          <label class="form-label small fw-bold text-dark mb-0 me-2" for="engineer_new_status">Status:</label>
+          <select name="new_status" id="engineer_new_status" class="form-select form-select-sm" style="max-width: 220px;" required>
+            <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>New</option>
+            <option value="Assigned" <?= ($ticket['status'] === 'Assigned') ? 'selected' : '' ?>>Assigned</option>
+            <option value="In Progress" <?= ($ticket['status'] === 'In Progress') ? 'selected' : '' ?>>In Progress</option>
+            <option value="Resolved" <?= ($ticket['status'] === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
+            <option value="Closed" <?= ($ticket['status'] === 'Closed') ? 'selected' : '' ?>>Closed</option>
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm px-3 fw-semibold text-nowrap">
+            Update Status
+          </button>
+        </form>
+        <div class="text-muted small mt-2" style="font-size: 0.78rem;">
+          Select <strong>Resolved</strong> once you have fixed the issue, then add a comment below if needed.
+        </div>
+      <?php endif; ?>
     </div>
   </div>
 <?php endif; ?>
@@ -574,6 +881,13 @@ require_once __DIR__ . '/../includes/header.php';
           <div class="text-secondary ps-4" style="white-space: pre-wrap; font-size: 0.92rem; line-height: 1.55;">
             <?= htmlspecialchars($c['comment_text']) ?>
           </div>
+          <?php if (!empty($c['attachment'])): ?>
+            <div class="ps-4 mt-2">
+              <a href="../uploads/comment_attachments/<?= rawurlencode(basename($c['attachment'])) ?>" class="btn btn-sm btn-light border text-primary fw-semibold" target="_blank" rel="noopener" download>
+                <i class="bi bi-paperclip me-1"></i> Download attached file
+              </a>
+            </div>
+          <?php endif; ?>
         </div>
       <?php endforeach; ?>
     <?php endif; ?>
@@ -581,10 +895,14 @@ require_once __DIR__ . '/../includes/header.php';
 
   <!-- Add Comment / Internal Note Box -->
   <div class="add-comment-box pt-3 border-top">
-    <h4 class="fs-6 fw-bold text-dark mb-2"><?= ($userRole === 'engineer') ? 'Add a Comment' : 'Add Response or Note' ?></h4>
-    <form method="<?= ($userRole === 'engineer') ? 'POST' : 'GET' ?>" action="view.php?id=<?= (int)$ticketId ?>" enctype="multipart/form-data" <?= ($userRole === 'engineer') ? '' : 'onsubmit="return false;"' ?> novalidate>
+    <h4 class="fs-6 fw-bold text-dark mb-2"><?= in_array($userRole, ['user', 'engineer'], true) ? 'Add a Comment' : 'Add Response or Note' ?></h4>
+    <form method="<?= in_array($userRole, ['user', 'engineer'], true) ? 'POST' : 'GET' ?>" action="view.php?id=<?= (int)$ticketId ?>" enctype="multipart/form-data" <?= in_array($userRole, ['user', 'engineer'], true) ? '' : 'onsubmit="return false;"' ?> novalidate>
       <?php if ($userRole === 'engineer'): ?>
+        <input type="hidden" name="action" value="add_comment" />
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['engineer_comment_token']) ?>" />
+      <?php elseif ($userRole === 'user'): ?>
+        <input type="hidden" name="action" value="add_comment" />
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['user_comment_token']) ?>" />
       <?php endif; ?>
 
       <!-- Staff Option: Public Comment vs Internal Note -->
@@ -611,7 +929,7 @@ require_once __DIR__ . '/../includes/header.php';
           id="comment_text"
           name="comment_text"
           rows="3"
-          placeholder="<?= ($userRole === 'engineer') ? 'Describe the fix or add a ticket update...' : 'Write your comment or internal staff update...' ?>"
+          placeholder="<?= ($userRole === 'engineer') ? 'Describe the fix or add a ticket update...' : (($userRole === 'user') ? 'Write a comment about this ticket...' : 'Write your comment or internal staff update...') ?>"
           required
         ><?= htmlspecialchars($commentTextValue) ?></textarea>
       </div>
@@ -620,12 +938,12 @@ require_once __DIR__ . '/../includes/header.php';
       <!-- Optional Attachment for Response / Note -->
       <div class="mb-3">
         <label class="form-label small fw-semibold text-muted mb-1" for="comment_attachment">
-          <i class="bi bi-paperclip text-primary me-1"></i> Attach File <span class="fw-normal">(Optional)</span>
+          <i class="bi bi-paperclip text-primary me-1"></i> Attach File <span class="fw-normal">(Optional, max 5 MB)</span>
         </label>
         <div class="attachment-box" id="commentAttachmentBox">
           <i class="bi bi-paperclip fs-5 text-primary"></i>
-          <span class="attachment-text" id="commentAttachmentText">Click or drag a file to attach (e.g. screenshot, error log, PDF)</span>
-          <input type="file" class="attachment-file-input" id="comment_attachment" name="comment_attachment" />
+          <span class="attachment-text" id="commentAttachmentText">Attach a JPG, PNG, PDF, TXT, or LOG file</span>
+          <input type="file" class="attachment-file-input" id="comment_attachment" name="comment_attachment" accept=".jpg,.jpeg,.png,.pdf,.txt,.log" />
         </div>
         <div id="commentFileSelected" class="small text-muted mt-2 fw-semibold d-none d-flex align-items-center justify-content-between">
           <span>
@@ -639,7 +957,7 @@ require_once __DIR__ . '/../includes/header.php';
       <?php endif; ?>
 
       <div class="d-flex justify-content-end">
-        <?php if ($userRole === 'engineer'): ?>
+        <?php if (in_array($userRole, ['user', 'engineer'], true)): ?>
           <button type="submit" class="btn btn-primary fw-semibold px-4">
             <i class="bi bi-send me-1"></i> Post Comment
           </button>
@@ -681,6 +999,42 @@ require_once __DIR__ . '/../includes/header.php';
 </script>
 
 <style>
+  .ticket-user-status-form {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .ticket-user-status-form label {
+    white-space: nowrap;
+  }
+  .ticket-user-status-form select {
+    width: 220px;
+    min-width: 0;
+  }
+  .ticket-user-status-form button {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 575.98px) {
+    .ticket-user-status-wrap {
+      flex: 1 0 100%;
+    }
+    .ticket-user-status-form {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      width: 100%;
+      gap: 0.5rem;
+    }
+    .ticket-user-status-form select {
+      width: 100%;
+    }
+    .ticket-user-status-form button {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+  }
+
   .timeline-circle {
     width: 28px;
     height: 28px;

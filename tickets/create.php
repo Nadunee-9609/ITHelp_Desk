@@ -29,16 +29,66 @@ try {
     $categories = [];
 }
 
+// Detect JSON / API request (Postman / API clients)
+$isJsonBody = is_json_body();
+$isApi      = is_api_request();
+
 // Form values sticky state
-$subjectVal     = trim($_POST['subject'] ?? '');
-$descriptionVal = trim($_POST['description'] ?? '');
-$categoryIdVal  = (int)($_POST['category_id'] ?? 0);
-$priorityVal    = trim($_POST['priority'] ?? '');
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isJsonBody) {
+    $jsonData       = read_json_input();
+    $subjectVal     = trim((string)($jsonData['subject'] ?? ''));
+    $descriptionVal = trim((string)($jsonData['description'] ?? ''));
+    $categoryIdVal  = (int)($jsonData['category_id'] ?? 0);
+    $categoryName   = trim((string)($jsonData['category'] ?? ''));
+    $priorityVal    = trim((string)($jsonData['priority'] ?? ''));
+} else {
+    $subjectVal     = trim((string)($_POST['subject'] ?? ''));
+    $descriptionVal = trim((string)($_POST['description'] ?? ''));
+    $categoryIdVal  = (int)($_POST['category_id'] ?? 0);
+    $categoryName   = trim((string)($_POST['category'] ?? ''));
+    $priorityVal    = trim((string)($_POST['priority'] ?? ''));
+}
 
 $validPriorities = ['Low', 'Medium', 'High'];
+if ($priorityVal !== '') {
+    $normalizedPriority = ucfirst(strtolower($priorityVal));
+    if (in_array($normalizedPriority, $validPriorities, true)) {
+        $priorityVal = $normalizedPriority;
+    }
+}
+
+$resolvedCategoryName = '';
 
 // Handle Form Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Resolve category name (if provided instead of category_id)
+    if ($categoryIdVal <= 0 && $categoryName !== '') {
+        foreach ($categories as $cat) {
+            if (strcasecmp($cat['category_name'], $categoryName) === 0) {
+                $categoryIdVal = (int)$cat['category_id'];
+                $resolvedCategoryName = $cat['category_name'];
+                break;
+            }
+        }
+        if ($categoryIdVal <= 0) {
+            $validCats = array_column($categories, 'category_name');
+            $errors['category'] = 'Invalid category "' . $categoryName . '". Valid categories: ' . implode(', ', $validCats) . '.';
+        }
+    } elseif ($categoryIdVal > 0) {
+        $foundCat = false;
+        foreach ($categories as $cat) {
+            if ((int)$cat['category_id'] === $categoryIdVal) {
+                $resolvedCategoryName = $cat['category_name'];
+                $foundCat = true;
+                break;
+            }
+        }
+        if (!$foundCat) {
+            $errors['category_id'] = 'Selected category does not exist.';
+            $categoryIdVal = 0;
+        }
+    }
+
     // 1. Validation & Highlighting missing required fields
     if (empty($subjectVal)) {
         $errors['subject'] = 'Please enter a ticket subject.';
@@ -46,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['subject'] = 'Subject must be 150 characters or less.';
     }
 
-    if ($categoryIdVal <= 0) {
+    if ($categoryIdVal <= 0 && !isset($errors['category']) && !isset($errors['category_id'])) {
         $errors['category_id'] = 'Please select a category.';
     }
 
@@ -60,6 +110,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!empty($errors)) {
         $alertError = 'Please fill in all required fields highlighted in red below.';
+        if ($isApi) {
+            send_json([
+                'status'  => 'failed',
+                'message' => reset($errors),
+                'errors'  => $errors
+            ], 400);
+        }
     } else {
         // Handle optional attachment upload
         $attachmentFilename = null;
@@ -94,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
 
             $newTicketId = (int)$pdo->lastInsertId();
-            $formattedId = 'INC-' . str_pad($newTicketId, 4, '0', STR_PAD_LEFT);
+            $formattedId = format_ticket_code($newTicketId);
 
             // Log initial status in ticket_history
             try {
@@ -111,10 +168,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['last_viewed_ticket'] = $newTicketId;
             $_SESSION['submitted_ticket_success'] = "Your ticket {$formattedId} has been submitted successfully! Our IT support staff will look into it promptly.";
 
+            if ($isApi) {
+                send_json([
+                    'status'  => 'success',
+                    'message' => "Ticket {$formattedId} has been submitted successfully!",
+                    'ticket'  => [
+                        'ticket_id'   => $newTicketId,
+                        'ticket_code' => $formattedId,
+                        'subject'     => $subjectVal,
+                        'category'    => $resolvedCategoryName,
+                        'priority'    => $priorityVal,
+                        'status'      => 'Open',
+                        'description' => $descriptionVal,
+                        'attachment'  => $attachmentFilename
+                    ]
+                ], 201);
+            }
+
             header('Location: create.php?success=1&id=' . $newTicketId);
             exit;
         } catch (PDOException $e) {
             $alertError = 'Failed to submit ticket: ' . $e->getMessage();
+            if ($isApi) {
+                send_json([
+                    'status'  => 'failed',
+                    'message' => $alertError
+                ], 500);
+            }
         }
     }
 }

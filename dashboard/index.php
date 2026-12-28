@@ -8,7 +8,6 @@ $activePage = 'dashboard';
 
 $userId   = (int)$currentUser['id'];
 $fullName = $currentUser['full_name'];
-$email    = $currentUser['email'];
 $userRole = $currentUser['role'] ?? 'user';
 
 $alertSuccess = '';
@@ -25,6 +24,7 @@ if ($userRole === 'user') {
     $totalCount   = 0;
     $openCount    = 0;
     $pendingCount = 0;
+    $resolvedCount = 0;
     $closedCount  = 0;
 
     try {
@@ -33,7 +33,8 @@ if ($userRole === 'user') {
                 COUNT(*) AS total,
                 SUM(CASE WHEN status = 'Open' THEN 1 ELSE 0 END) AS open_tickets,
                 SUM(CASE WHEN status IN ('Assigned', 'In Progress') THEN 1 ELSE 0 END) AS pending_tickets,
-                SUM(CASE WHEN status IN ('Closed', 'Resolved') THEN 1 ELSE 0 END) AS closed_tickets
+                SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved_tickets,
+                SUM(CASE WHEN status = 'Closed' THEN 1 ELSE 0 END) AS closed_tickets
              FROM tickets
              WHERE user_id = :user_id"
         );
@@ -43,6 +44,7 @@ if ($userRole === 'user') {
             $totalCount   = (int)($countsRow['total'] ?? 0);
             $openCount    = (int)($countsRow['open_tickets'] ?? 0);
             $pendingCount = (int)($countsRow['pending_tickets'] ?? 0);
+            $resolvedCount = (int)($countsRow['resolved_tickets'] ?? 0);
             $closedCount  = (int)($countsRow['closed_tickets'] ?? 0);
         }
 
@@ -82,7 +84,7 @@ if ($userRole === 'user') {
       </div>
     <?php endif; ?>
 
-    <!-- Summary Cards (Total, Open, Pending, Closed) -->
+    <!-- Summary Cards (Total, Open, Pending, Resolved, Closed) -->
     <div class="summary-grid">
       <div class="stat-box stat-total">
         <div class="stat-number"><?= $totalCount ?></div>
@@ -95,6 +97,10 @@ if ($userRole === 'user') {
       <div class="stat-box stat-pending">
         <div class="stat-number"><?= $pendingCount ?></div>
         <div class="stat-label">Pending</div>
+      </div>
+      <div class="stat-box stat-resolved">
+        <div class="stat-number"><?= $resolvedCount ?></div>
+        <div class="stat-label">Resolved</div>
       </div>
       <div class="stat-box stat-closed">
         <div class="stat-number"><?= $closedCount ?></div>
@@ -190,8 +196,33 @@ if ($userRole === 'user') {
 // ═════════════════════════════════════════════════════════════
 elseif ($userRole === 'engineer') {
     $assignedTickets = [];
-    $ticketCounts = ['total' => 0, 'assigned' => 0, 'in_progress' => 0, 'resolved' => 0];
+    $ticketCounts = ['total' => 0, 'assigned' => 0, 'in_progress' => 0, 'resolved' => 0, 'closed' => 0];
     $alertError = '';
+    $filterStatus = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : '';
+    $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+    $validStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
+    if (!in_array($filterStatus, $validStatuses, true)) {
+        $filterStatus = '';
+    }
+    $ticketConditions = ['t.staff_id = :user_id'];
+    $ticketParams = [':user_id' => $userId];
+
+    if ($filterStatus !== '' && in_array($filterStatus, $validStatuses, true)) {
+        $ticketConditions[] = 't.status = :status';
+        $ticketParams[':status'] = $filterStatus;
+    }
+
+    if ($searchQuery !== '') {
+        $ticketConditions[] = "(CAST(t.ticket_id AS CHAR) LIKE :ticket_id_search
+            OR CONCAT('INC-', LPAD(t.ticket_id, 4, '0')) LIKE :ticket_code_search
+            OR t.subject LIKE :subject_search
+            OR c.category_name LIKE :category_search)";
+        $searchTerm = '%' . $searchQuery . '%';
+        $ticketParams[':ticket_id_search'] = $searchTerm;
+        $ticketParams[':ticket_code_search'] = $searchTerm;
+        $ticketParams[':subject_search'] = $searchTerm;
+        $ticketParams[':category_search'] = $searchTerm;
+    }
 
     try {
         $countStmt = $pdo->prepare(
@@ -199,7 +230,8 @@ elseif ($userRole === 'engineer') {
                 COUNT(*) AS total,
                 SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END) AS assigned,
                 SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress,
-                SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved
+                SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved,
+                SUM(CASE WHEN status = 'Closed' THEN 1 ELSE 0 END) AS closed
              FROM tickets
              WHERE staff_id = :user_id"
         );
@@ -216,10 +248,10 @@ elseif ($userRole === 'engineer') {
                     COALESCE(c.category_name, 'General') AS category_name
              FROM tickets t
              LEFT JOIN categories c ON c.category_id = t.category_id
-             WHERE t.staff_id = :user_id
+             WHERE " . implode(' AND ', $ticketConditions) . "
              ORDER BY t.created_date DESC, t.ticket_id DESC"
         );
-        $ticketsStmt->execute([':user_id' => $userId]);
+        $ticketsStmt->execute($ticketParams);
         $assignedTickets = $ticketsStmt->fetchAll();
     } catch (PDOException $e) {
         error_log('Engineer dashboard query failed: ' . $e->getMessage());
@@ -243,17 +275,65 @@ elseif ($userRole === 'engineer') {
             'total' => 'Total Assigned',
             'assigned' => 'Assigned',
             'in_progress' => 'In Progress',
-            'resolved' => 'Resolved'
+            'resolved' => 'Resolved',
+            'closed' => 'Closed'
+        ];
+        $metricColorClasses = [
+            'total' => 'stat-total',
+            'assigned' => 'stat-open',
+            'in_progress' => 'stat-pending',
+            'resolved' => 'stat-resolved',
+            'closed' => 'stat-closed'
         ];
         foreach ($metricLabels as $metricKey => $metricLabel):
       ?>
-        <div class="col-6 col-lg-3">
-          <div class="dashboard-card p-3 h-100">
+        <div class="col-6 col-sm-4 col-lg">
+          <div class="dashboard-card engineer-metric-card <?= $metricColorClasses[$metricKey] ?> p-3 h-100">
             <div class="small text-muted fw-semibold"><?= htmlspecialchars($metricLabel) ?></div>
-            <div class="fs-3 fw-bold text-dark"><?= $ticketCounts[$metricKey] ?></div>
+            <div class="fs-3 fw-bold engineer-metric-number"><?= $ticketCounts[$metricKey] ?></div>
           </div>
         </div>
       <?php endforeach; ?>
+    </div>
+
+    <div class="card border-0 shadow-sm rounded-3 mb-4 p-3 bg-white">
+      <form method="GET" action="index.php" class="row g-3 align-items-end">
+        <div class="col-12 col-md-4 col-lg-3">
+          <label class="form-label small fw-bold text-muted mb-1" for="engineerStatusFilter">Filter by Status</label>
+          <select class="form-select form-select-sm" id="engineerStatusFilter" name="status">
+            <option value="">All Statuses</option>
+            <?php foreach ($validStatuses as $statusOption): ?>
+              <option value="<?= htmlspecialchars($statusOption) ?>" <?= ($filterStatus === $statusOption) ? 'selected' : '' ?>>
+                <?= ($statusOption === 'Open') ? 'New' : htmlspecialchars($statusOption) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="col-12 col-md-6 col-lg-6">
+          <label class="form-label small fw-bold text-muted mb-1" for="engineerTicketSearch">Search Tickets</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text bg-light text-muted border-end-0">
+              <i class="bi bi-search"></i>
+            </span>
+            <input
+              type="text"
+              class="form-control border-start-0"
+              id="engineerTicketSearch"
+              name="q"
+              placeholder="Type to filter by Ticket ID, Subject, or Category..."
+              value="<?= htmlspecialchars($searchQuery) ?>"
+            />
+          </div>
+        </div>
+        <div class="col-12 col-md-2 col-lg-3 d-flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm px-3 fw-semibold">
+            <i class="bi bi-funnel me-1"></i> Filter
+          </button>
+          <?php if ($filterStatus !== '' || $searchQuery !== ''): ?>
+            <a href="index.php" class="btn btn-outline-secondary btn-sm px-3">Reset</a>
+          <?php endif; ?>
+        </div>
+      </form>
     </div>
 
     <div class="dashboard-card p-4">
@@ -281,7 +361,7 @@ elseif ($userRole === 'engineer') {
             <?php if (empty($assignedTickets)): ?>
               <tr><td colspan="7" class="text-center py-5 text-muted">
                 <i class="bi bi-inbox fs-2 d-block mb-2"></i>
-                No tickets are currently assigned to you.
+                <?= ($filterStatus !== '' || $searchQuery !== '') ? 'No tickets match your filters.' : 'No tickets are currently assigned to you.' ?>
               </td></tr>
             <?php else: ?>
               <?php foreach ($assignedTickets as $ticket): ?>
@@ -603,61 +683,20 @@ elseif ($userRole === 'it_staff') {
       </div>
     </div>
 
-    <!-- Chart.js Script for IT Staff Dashboard -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Charts Script (Pure Vanilla JS Canvas) -->
+    <script src="../assets/js/charts.js"></script>
     <script>
       document.addEventListener('DOMContentLoaded', () => {
-        // Category Chart (Bar Chart)
-        const catCtx = document.getElementById('categoryChart');
-        if (catCtx) {
-          new Chart(catCtx, {
-            type: 'bar',
-            data: {
-              labels: <?= $chartCatLabelsJson ?>,
-              datasets: [{
-                label: 'Tickets',
-                data: <?= $chartCatCountsJson ?>,
-                backgroundColor: '#3b82f6',
-                borderRadius: 6,
-                barThickness: 24
-              }]
-            },
-            options: {
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: { legend: { display: false } },
-              scales: {
-                y: { beginAtZero: true, ticks: { precision: 0 } },
-                x: { grid: { display: false } }
-              }
-            }
-          });
-        }
+        HelpDeskCharts.drawBarChart('categoryChart', {
+          labels: <?= $chartCatLabelsJson ?>,
+          datasets: [{ label: 'Tickets', data: <?= $chartCatCountsJson ?>, color: '#3b82f6' }]
+        });
 
-        // Priority Chart (Doughnut Chart)
-        const prioCtx = document.getElementById('priorityChart');
-        if (prioCtx) {
-          new Chart(prioCtx, {
-            type: 'doughnut',
-            data: {
-              labels: <?= $chartPrioLabelsJson ?>,
-              datasets: [{
-                data: <?= $chartPrioCountsJson ?>,
-                backgroundColor: ['#ef4444', '#f59e0b', '#10b981'],
-                borderWidth: 2,
-                borderColor: '#ffffff'
-              }]
-            },
-            options: {
-              responsive: true,
-              maintainAspectRatio: false,
-              plugins: {
-                legend: { position: 'bottom' }
-              },
-              cutout: '65%'
-            }
-          });
-        }
+        HelpDeskCharts.drawDoughnutChart('priorityChart', {
+          labels: <?= $chartPrioLabelsJson ?>,
+          data: <?= $chartPrioCountsJson ?>,
+          colors: ['#ef4444', '#f59e0b', '#10b981']
+        });
       });
     </script>
     <?php
@@ -756,7 +795,7 @@ try {
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
          LEFT JOIN tickets t ON t.staff_id = u.user_id
-         WHERE r.role_name IN ('admin', 'it_staff')
+         WHERE r.role_name IN ('admin', 'it_staff', 'engineer')
          GROUP BY u.user_id, u.full_name
          ORDER BY resolved_count DESC, pending_count DESC"
     );
@@ -988,92 +1027,22 @@ require_once __DIR__ . '/../includes/header.php';
 
 
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="../assets/js/charts.js"></script>
 <script>
-  document.addEventListener('DOMContentLoaded', function () {
-    const trendCtx = document.getElementById('trendChart');
-    if (trendCtx) {
-      const trendLabels = <?= $chartTrendLabelsJson ?>;
-      const trendData   = <?= $chartTrendDataJson ?>;
+  document.addEventListener('DOMContentLoaded', () => {
+    HelpDeskCharts.drawLineChart('trendChart', {
+      labels: <?= $chartTrendLabelsJson ?>,
+      data: <?= $chartTrendDataJson ?>,
+      color: '#2563eb'
+    });
 
-      const gradient = trendCtx.getContext('2d').createLinearGradient(0, 0, 0, 260);
-      gradient.addColorStop(0, 'rgba(37, 99, 235, 0.35)');
-      gradient.addColorStop(1, 'rgba(37, 99, 235, 0.0)');
-
-      new Chart(trendCtx, {
-        type: 'line',
-        data: {
-          labels: trendLabels,
-          datasets: [{
-            label: 'Tickets Submitted',
-            data: trendData,
-            borderColor: '#2563eb',
-            backgroundColor: gradient,
-            fill: true,
-            tension: 0.35,
-            borderWidth: 2.5,
-            pointBackgroundColor: '#2563eb',
-            pointBorderColor: '#ffffff',
-            pointBorderWidth: 2,
-            pointRadius: 4.5,
-            pointHoverRadius: 6.5
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            y: { beginAtZero: true, ticks: { precision: 0 } },
-            x: { grid: { display: false } }
-          }
-        }
-      });
-    }
-
-    const staffCtx = document.getElementById('staffChart');
-    if (staffCtx) {
-      const staffLabels   = <?= $chartStaffLabelsJson ?>;
-      const staffResolved = <?= $chartStaffResolvedJson ?>;
-      const staffPending  = <?= $chartStaffPendingJson ?>;
-
-      new Chart(staffCtx, {
-        type: 'bar',
-        data: {
-          labels: staffLabels,
-          datasets: [
-            {
-              label: 'Resolved',
-              data: staffResolved,
-              backgroundColor: '#10b981',
-              borderRadius: 5,
-              barThickness: 16
-            },
-            {
-              label: 'In Progress / Assigned',
-              data: staffPending,
-              backgroundColor: '#3b82f6',
-              borderRadius: 5,
-              barThickness: 16
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              position: 'top',
-              labels: { boxWidth: 12 }
-            }
-          },
-          scales: {
-            y: { beginAtZero: true, ticks: { precision: 0 } },
-            x: { grid: { display: false } }
-          }
-        }
-      });
-    }
+    HelpDeskCharts.drawBarChart('staffChart', {
+      labels: <?= $chartStaffLabelsJson ?>,
+      datasets: [
+        { label: 'Resolved', data: <?= $chartStaffResolvedJson ?>, color: '#10b981' },
+        { label: 'In Progress / Assigned', data: <?= $chartStaffPendingJson ?>, color: '#3b82f6' }
+      ]
+    });
   });
 </script>
 

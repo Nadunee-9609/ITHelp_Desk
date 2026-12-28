@@ -66,53 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 }
 
 // ─────────────────────────────────────────────────────────────
-// 2. Handle Update User
-// ─────────────────────────────────────────────────────────────
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_user') {
-    $editUserId = (int)($_POST['user_id'] ?? 0);
-    $fullName   = trim($_POST['full_name'] ?? '');
-    $email      = trim($_POST['email'] ?? '');
-    $roleId     = (int)($_POST['role_id'] ?? 3);
-    $status     = in_array($_POST['status'] ?? '', ['Active', 'Inactive']) ? $_POST['status'] : 'Active';
-
-    if ($editUserId <= 0 || empty($fullName) || empty($email)) {
-        $alertError = 'User ID, name, and email cannot be empty.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $alertError = 'Please provide a valid email address.';
-    } else {
-        // Prevent logged-in admin from deactivating their own account
-        if ($editUserId === (int)$currentUser['id'] && $status === 'Inactive') {
-            $alertError = 'You cannot deactivate your own logged-in administrator account!';
-        } else {
-            try {
-                // Check for email collision with other user
-                $chk = $pdo->prepare("SELECT user_id FROM users WHERE email = :email AND user_id != :id LIMIT 1");
-                $chk->execute([':email' => $email, ':id' => $editUserId]);
-                if ($chk->fetch()) {
-                    $alertError = 'Email address is already used by another account.';
-                } else {
-                    $up = $pdo->prepare(
-                        "UPDATE users SET full_name = :name, email = :email, role_id = :role_id, status = :status 
-                         WHERE user_id = :id"
-                    );
-                    $up->execute([
-                        ':name'    => $fullName,
-                        ':email'   => $email,
-                        ':role_id' => $roleId,
-                        ':status'  => $status,
-                        ':id'      => $editUserId
-                    ]);
-                    $alertSuccess = 'User profile updated successfully!';
-                }
-            } catch (PDOException $e) {
-                $alertError = 'Failed to update user: ' . $e->getMessage();
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────
-// 3. Handle Toggle Deactivate / Activate
+// 2. Handle Toggle Deactivate / Activate
 // ─────────────────────────────────────────────────────────────
 if (isset($_GET['toggle_status']) && isset($_GET['id'])) {
     $targetId  = (int)$_GET['id'];
@@ -174,14 +128,8 @@ if (isset($_GET['delete'])) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 6. Fetch Roles & Users List
+// 5. Fetch Users List
 // ─────────────────────────────────────────────────────────────
-$roles = [
-    ['role_id' => 3, 'role_name' => 'user',     'display_name' => 'User'],
-    ['role_id' => 2, 'role_name' => 'it_staff', 'display_name' => 'IT Staff'],
-    ['role_id' => 4, 'role_name' => 'engineer', 'display_name' => 'Engineer'],
-    ['role_id' => 1, 'role_name' => 'admin',    'display_name' => 'Admin']
-];
 
 $usersList = [];
 try {
@@ -399,57 +347,6 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <!-- ══════════════════════════════════════════
-     MODAL: EDIT USER
-══════════════════════════════════════════ -->
-<div class="modal fade" id="editUserModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content border-0 shadow">
-      <form method="POST" action="index.php">
-        <input type="hidden" name="action" value="update_user" />
-        <input type="hidden" id="edit_user_id" name="user_id" value="" />
-        <div class="modal-header bg-primary text-white">
-          <h5 class="modal-title fs-6 fw-bold"><i class="bi bi-pencil-square me-1"></i> Edit User Account</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body p-4">
-          <div class="mb-3">
-            <label class="form-group-label" for="edit_full_name">Full Name</label>
-            <input type="text" class="form-control" id="edit_full_name" name="full_name" value="" required />
-          </div>
-
-          <div class="mb-3">
-            <label class="form-group-label" for="edit_email">Email Address</label>
-            <input type="email" class="form-control" id="edit_email" name="email" value="" required />
-          </div>
-
-          <div class="mb-3">
-            <label class="form-group-label" for="edit_role_id">Role</label>
-            <select class="form-select" id="edit_role_id" name="role_id" required>
-              <option value="3">User</option>
-              <option value="2">IT Staff</option>
-              <option value="4">Engineer</option>
-              <option value="1">Admin</option>
-            </select>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-group-label" for="edit_status">Account Status</label>
-            <select class="form-select" id="edit_status" name="status" required>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </div>
-        </div>
-        <div class="modal-footer bg-light">
-          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold">Save Changes</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════
      MODAL: RESET PASSWORD
 ══════════════════════════════════════════ -->
 <div class="modal fade" id="resetPasswordModal" tabindex="-1">
@@ -508,25 +405,6 @@ require_once __DIR__ . '/../includes/header.php';
       addPasswordToggle.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
       addPasswordToggle.setAttribute('aria-pressed', showPassword ? 'true' : 'false');
     });
-
-    // Edit User Modal population
-    const editModal = document.getElementById('editUserModal');
-    if (editModal) {
-      editModal.addEventListener('show.bs.modal', (event) => {
-        const button = event.relatedTarget;
-        const id     = button.getAttribute('data-user-id');
-        const name   = button.getAttribute('data-full-name');
-        const email  = button.getAttribute('data-email');
-        const roleId = button.getAttribute('data-role-id');
-        const status = button.getAttribute('data-status') || 'Active';
-
-        document.getElementById('edit_user_id').value   = id;
-        document.getElementById('edit_full_name').value = name;
-        document.getElementById('edit_email').value     = email;
-        document.getElementById('edit_role_id').value   = roleId;
-        document.getElementById('edit_status').value    = status;
-      });
-    }
 
     // Reset Password Modal population
     const resetModal = document.getElementById('resetPasswordModal');

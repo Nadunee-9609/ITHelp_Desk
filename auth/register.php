@@ -1,18 +1,15 @@
 <?php
 // register.php — IT Help Desk Registration Page
 session_start();
+require_once __DIR__ . '/../includes/helpers.php';
 
 // Detect JSON / API request
-$contentType = $_SERVER['CONTENT_TYPE'] ?? '';
-$isJson = (stripos($contentType, 'application/json') !== false) ||
-          (stripos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== false);
+$isJson = is_api_request();
 
 // If already logged in, redirect to the appropriate dashboard
 if (!empty($_SESSION['user_role'])) {
     if ($isJson) {
-        header('Content-Type: application/json');
-        echo json_encode(['status' => 'failed', 'message' => 'Already logged in as ' . $_SESSION['user_role']]);
-        exit;
+        send_json(['status' => 'failed', 'message' => 'Already logged in as ' . $_SESSION['user_role']], 200);
     }
     header('Location: ../dashboard/index.php');
     exit;
@@ -24,19 +21,11 @@ $registered = false;
 
 // Handle Form Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($isJson) {
-        $rawInput = file_get_contents('php://input');
-        $jsonData = json_decode($rawInput, true) ?? [];
-        $fullName        = trim($jsonData['full_name'] ?? '');
-        $email           = trim($jsonData['email'] ?? '');
-        $password        = $jsonData['password'] ?? '';
-        $confirmPassword = $jsonData['confirm_password'] ?? $password;
-    } else {
-        $fullName        = trim($_POST['full_name'] ?? '');
-        $email           = trim($_POST['email'] ?? '');
-        $password        = $_POST['password'] ?? '';
-        $confirmPassword = $_POST['confirm_password'] ?? '';
-    }
+    $input           = is_json_body() ? read_json_input() : $_POST;
+    $fullName        = trim($input['full_name'] ?? '');
+    $email           = trim($input['email'] ?? '');
+    $password        = $input['password'] ?? '';
+    $confirmPassword = $input['confirm_password'] ?? ($isJson ? $password : '');
 
     // 1. Validation
     if (empty($fullName) || empty($email) || empty($password) || empty($confirmPassword)) {
@@ -45,21 +34,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Full name must be between 2 and 100 characters.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
-    } elseif (strlen($password) < 8 || strlen($password) > 12) {
-        $error = 'Password must be 8–12 characters long.';
-    } elseif (!preg_match('/[A-Z]/', $password)) {
-        $error = 'Password must contain at least one uppercase letter (A–Z).';
-    } elseif (!preg_match('/[a-z]/', $password)) {
-        $error = 'Password must contain at least one lowercase letter (a–z).';
-    } elseif (!preg_match('/[0-9]/', $password)) {
-        $error = 'Password must contain at least one number (0–9).';
-    } elseif (!preg_match('/[\W_]/', $password)) {
-        $error = 'Password must contain at least one special character (e.g. @, #, $, !).';
+    } elseif (($pwErr = validate_password_strength($password)) !== null) {
+        $error = $pwErr;
     } elseif ($password !== $confirmPassword) {
         $error = 'Password and Confirm Password do not match.';
     } else {
-        // Registration is strictly for the Administrator account
-        $roleId = 1; // Admin
         require_once __DIR__ . '/../config/db.php';
 
         // Check for existing email in users table
@@ -93,15 +72,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Return pure JSON response if requested via Postman/API
     if ($isJson) {
-        header('Content-Type: application/json; charset=utf-8');
         if (!empty($error)) {
-            http_response_code(400);
-            echo json_encode(['status' => 'failed', 'message' => $error]);
-        } else {
-            http_response_code(201);
-            echo json_encode(['status' => 'success', 'message' => $success]);
+            send_json(['status' => 'failed', 'message' => $error], 400);
         }
-        exit;
+        send_json(['status' => 'success', 'message' => $success], 201);
     }
 }
 ?><!DOCTYPE html>
@@ -785,6 +759,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <!-- Bootstrap 5 JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../assets/js/validation.js"></script>
 
 <script>
 "use strict";
@@ -799,73 +774,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const fullNameInput   = document.getElementById('fullName');
   const emailInput      = document.getElementById('email');
-  const roleSelect      = document.getElementById('role');
   const passwordInput   = document.getElementById('password');
   const confirmPwInput  = document.getElementById('confirmPassword');
-
-  const togglePw        = document.getElementById('togglePw');
-  const pwIcon          = document.getElementById('pwIcon');
-  const toggleConfirmPw = document.getElementById('toggleConfirmPw');
-  const confirmPwIcon   = document.getElementById('confirmPwIcon');
 
   const strengthWrapper = document.getElementById('strengthWrapper');
   const strengthFill    = document.getElementById('strengthFill');
   const strengthText    = document.getElementById('strengthText');
 
-  // Password visibility toggle helpers
-  function setupToggle(toggleBtn, inputField, iconField) {
-    if (!toggleBtn || !inputField || !iconField) return;
+  setupPasswordToggle('togglePw', 'password', 'pwIcon');
+  setupPasswordToggle('toggleConfirmPw', 'confirmPassword', 'confirmPwIcon');
 
-    function toggle() {
-      const isHidden = inputField.type === 'password';
-      inputField.type = isHidden ? 'text' : 'password';
-      iconField.className = isHidden ? 'bi bi-unlock' : 'bi bi-lock';
-      toggleBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
-    }
-
-    toggleBtn.addEventListener('click', toggle);
-    toggleBtn.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggle();
-      }
-    });
-  }
-
-  setupToggle(togglePw, passwordInput, pwIcon);
-  setupToggle(toggleConfirmPw, confirmPwInput, confirmPwIcon);
-
-  // Field error helpers
-  function setFieldError(input, hintId, message) {
-    const hintEl = document.getElementById(hintId);
-    if (message) {
-      input.classList.add('is-invalid-input');
-      input.classList.remove('is-valid-input');
-      if (hintEl) hintEl.textContent = message;
-    } else {
-      input.classList.remove('is-invalid-input');
-      input.classList.add('is-valid-input');
-      if (hintEl) hintEl.textContent = '';
-    }
-  }
-
-  function clearFieldError(input, hintId) {
-    input.classList.remove('is-invalid-input');
-    input.classList.remove('is-valid-input');
-    const hintEl = document.getElementById(hintId);
-    if (hintEl) hintEl.textContent = '';
-  }
-
-  /* Password strength rules — same as login page */
-  function validatePassword(val) {
-    if (!val)                                          return '';
-    if (val.length < 8 || val.length > 12)             return 'Password must be 8–12 characters long.';
-    if (!/[A-Z]/.test(val))                            return 'Add at least one uppercase letter (A–Z).';
-    if (!/[a-z]/.test(val))                            return 'Add at least one lowercase letter (a–z).';
-    if (!/[0-9]/.test(val))                            return 'Add at least one number (0–9).';
-    if (!/[\W_]/.test(val))                            return 'Add at least one special character (e.g. @, #, $, !).';
-    return null; // valid
-  }
+  const setFieldErr   = (input, hintId, msg) => setFieldError(input, hintId, msg, 'is-invalid-input', 'is-valid-input');
+  const clearFieldErr = (input, hintId)      => clearFieldError(input, hintId, 'is-invalid-input', 'is-valid-input');
 
   // Real-time password validation & strength meter
   if (passwordInput) {
@@ -873,15 +793,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const val = passwordInput.value;
       if (!val) {
         strengthWrapper.style.display = 'none';
-        clearFieldError(passwordInput, 'passwordHint');
+        clearFieldErr(passwordInput, 'passwordHint');
         return;
       }
 
-      const pwMsg = validatePassword(val);
+      const pwMsg = validatePasswordRules(val);
       if (pwMsg) {
-        setFieldError(passwordInput, 'passwordHint', pwMsg);
+        setFieldErr(passwordInput, 'passwordHint', pwMsg);
       } else {
-        clearFieldError(passwordInput, 'passwordHint');
+        clearFieldErr(passwordInput, 'passwordHint');
         passwordInput.classList.add('is-valid-input');
         const hintEl = document.getElementById('passwordHint');
         if (hintEl) {
@@ -925,16 +845,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function checkConfirmPasswordMatch() {
     if (!confirmPwInput.value) {
-      clearFieldError(confirmPwInput, 'confirmPasswordHint');
+      clearFieldErr(confirmPwInput, 'confirmPasswordHint');
       return true;
     }
     if (passwordInput.value !== confirmPwInput.value) {
-      setFieldError(confirmPwInput, 'confirmPasswordHint', 'Passwords do not match.');
+      setFieldErr(confirmPwInput, 'confirmPasswordHint', 'Passwords do not match.');
       return false;
-    } else {
-      setFieldError(confirmPwInput, 'confirmPasswordHint', '');
-      return true;
     }
+    setFieldErr(confirmPwInput, 'confirmPasswordHint', '');
+    return true;
   }
 
   if (confirmPwInput) {
@@ -946,11 +865,11 @@ document.addEventListener('DOMContentLoaded', () => {
     fullNameInput.addEventListener('blur', () => {
       const val = fullNameInput.value.trim();
       if (!val) {
-        setFieldError(fullNameInput, 'fullNameHint', 'Full name is required.');
+        setFieldErr(fullNameInput, 'fullNameHint', 'Full name is required.');
       } else if (val.length < 2) {
-        setFieldError(fullNameInput, 'fullNameHint', 'Full name must be at least 2 characters.');
+        setFieldErr(fullNameInput, 'fullNameHint', 'Full name must be at least 2 characters.');
       } else {
-        setFieldError(fullNameInput, 'fullNameHint', '');
+        setFieldErr(fullNameInput, 'fullNameHint', '');
       }
     });
   }
@@ -960,11 +879,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const val = emailInput.value.trim();
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!val) {
-        setFieldError(emailInput, 'emailHint', 'Email address is required.');
+        setFieldErr(emailInput, 'emailHint', 'Email address is required.');
       } else if (!emailRegex.test(val)) {
-        setFieldError(emailInput, 'emailHint', 'Please enter a valid email address.');
+        setFieldErr(emailInput, 'emailHint', 'Please enter a valid email address.');
       } else {
-        setFieldError(emailInput, 'emailHint', '');
+        setFieldErr(emailInput, 'emailHint', '');
       }
     });
   }
@@ -977,53 +896,53 @@ document.addEventListener('DOMContentLoaded', () => {
       // Validate Full Name
       const nameVal = fullNameInput.value.trim();
       if (!nameVal) {
-        setFieldError(fullNameInput, 'fullNameHint', 'Full name is required.');
+        setFieldErr(fullNameInput, 'fullNameHint', 'Full name is required.');
         isValid = false;
       } else if (nameVal.length < 2) {
-        setFieldError(fullNameInput, 'fullNameHint', 'Full name must be at least 2 characters.');
+        setFieldErr(fullNameInput, 'fullNameHint', 'Full name must be at least 2 characters.');
         isValid = false;
       } else {
-        setFieldError(fullNameInput, 'fullNameHint', '');
+        setFieldErr(fullNameInput, 'fullNameHint', '');
       }
 
       // Validate Email
       const emailVal = emailInput.value.trim();
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailVal) {
-        setFieldError(emailInput, 'emailHint', 'Email address is required.');
+        setFieldErr(emailInput, 'emailHint', 'Email address is required.');
         isValid = false;
       } else if (!emailRegex.test(emailVal)) {
-        setFieldError(emailInput, 'emailHint', 'Please enter a valid email address.');
+        setFieldErr(emailInput, 'emailHint', 'Please enter a valid email address.');
         isValid = false;
       } else {
-        setFieldError(emailInput, 'emailHint', '');
+        setFieldErr(emailInput, 'emailHint', '');
       }
 
       // Validate Password (same rules as login page)
       const pwVal = passwordInput.value;
       if (!pwVal) {
-        setFieldError(passwordInput, 'passwordHint', 'Password is required.');
+        setFieldErr(passwordInput, 'passwordHint', 'Password is required.');
         isValid = false;
       } else {
-        const pwMsg = validatePassword(pwVal);
+        const pwMsg = validatePasswordRules(pwVal);
         if (pwMsg) {
-          setFieldError(passwordInput, 'passwordHint', pwMsg);
+          setFieldErr(passwordInput, 'passwordHint', pwMsg);
           isValid = false;
         } else {
-          setFieldError(passwordInput, 'passwordHint', '');
+          setFieldErr(passwordInput, 'passwordHint', '');
         }
       }
 
       // Validate Confirm Password
       const confirmVal = confirmPwInput.value;
       if (!confirmVal) {
-        setFieldError(confirmPwInput, 'confirmPasswordHint', 'Please confirm your password.');
+        setFieldErr(confirmPwInput, 'confirmPasswordHint', 'Please confirm your password.');
         isValid = false;
       } else if (pwVal !== confirmVal) {
-        setFieldError(confirmPwInput, 'confirmPasswordHint', 'Passwords do not match.');
+        setFieldErr(confirmPwInput, 'confirmPasswordHint', 'Passwords do not match.');
         isValid = false;
       } else {
-        setFieldError(confirmPwInput, 'confirmPasswordHint', '');
+        setFieldErr(confirmPwInput, 'confirmPasswordHint', '');
       }
 
       if (!isValid) {

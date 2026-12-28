@@ -199,7 +199,7 @@ try {
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
          LEFT JOIN tickets t ON t.staff_id = u.user_id
-         WHERE r.role_name IN ('it_staff', 'admin') AND u.status = 'Active'
+         WHERE r.role_name IN ('it_staff', 'admin', 'engineer') AND u.status = 'Active'
          GROUP BY u.user_id, u.full_name, r.role_name
          ORDER BY total_assigned DESC, u.full_name ASC"
     );
@@ -466,6 +466,12 @@ require_once __DIR__ . '/../includes/header.php';
               $active = (int)$s['active_tickets'];
               $resolved = (int)$s['resolved_tickets'];
               $avgTime = formatDuration($s['avg_mins']);
+              $roleLabel = ($s['role_name'] === 'admin')
+                  ? 'Administrator'
+                  : (($s['role_name'] === 'engineer') ? 'Engineer' : 'IT Staff');
+              $roleBadgeClass = ($s['role_name'] === 'admin')
+                  ? 'bg-primary'
+                  : (($s['role_name'] === 'engineer') ? 'bg-info text-dark' : 'bg-secondary');
             ?>
             <tr>
               <td>
@@ -479,8 +485,8 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
               </td>
               <td>
-                <span class="badge <?= ($s['role_name'] === 'admin') ? 'bg-primary' : 'bg-secondary' ?>" style="font-size: 0.72rem;">
-                  <?= ($s['role_name'] === 'admin') ? 'Administrator' : 'IT Staff' ?>
+                <span class="badge <?= $roleBadgeClass ?>" style="font-size: 0.72rem;">
+                  <?= htmlspecialchars($roleLabel) ?>
                 </span>
               </td>
               <td class="text-center fw-semibold"><?= $total ?></td>
@@ -507,71 +513,27 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- Chart.js Initialization -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Charts Initialization (Pure Vanilla JS Canvas) -->
+<script src="../assets/js/charts.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', () => {
-    // 1. Category Volume Chart
     const catLabels  = <?= json_encode($catLabels) ?>;
     const catVolumes = <?= json_encode($catVolumes) ?>;
-    const catCtx = document.getElementById('categoryVolumeChart');
-    if (catCtx && catLabels.length > 0) {
-      new Chart(catCtx, {
-        type: 'bar',
-        data: {
-          labels: catLabels,
-          datasets: [{
-            label: 'Total Tickets',
-            data: catVolumes,
-            backgroundColor: '#3b82f6',
-            borderRadius: 6,
-            barThickness: 28
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false }
-          },
-          scales: {
-            y: {
-              beginAtZero: true,
-              ticks: { precision: 0 }
-            }
-          }
-        }
+    if (catLabels.length > 0) {
+      HelpDeskCharts.drawBarChart('categoryVolumeChart', {
+        labels: catLabels,
+        datasets: [{ label: 'Total Tickets', data: catVolumes, color: '#3b82f6' }]
       });
     }
 
-    // 2. Priority Volume Chart
     const prioLabels  = <?= json_encode($prioLabels) ?>;
     const prioVolumes = <?= json_encode($prioVolumes) ?>;
     const prioColors  = <?= json_encode($prioColors) ?>;
-    const prioCtx = document.getElementById('priorityVolumeChart');
-    if (prioCtx && prioLabels.length > 0) {
-      new Chart(prioCtx, {
-        type: 'doughnut',
-        data: {
-          labels: prioLabels,
-          datasets: [{
-            data: prioVolumes,
-            backgroundColor: prioColors.length ? prioColors : ['#ef4444', '#f59e0b', '#10b981'],
-            borderWidth: 2,
-            borderColor: '#ffffff'
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              position: 'bottom',
-              labels: { boxWidth: 14, padding: 16 }
-            }
-          },
-          cutout: '68%'
-        }
+    if (prioLabels.length > 0) {
+      HelpDeskCharts.drawDoughnutChart('priorityVolumeChart', {
+        labels: prioLabels,
+        data: prioVolumes,
+        colors: prioColors.length ? prioColors : ['#ef4444', '#f59e0b', '#10b981']
       });
     }
   });

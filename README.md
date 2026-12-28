@@ -62,4 +62,5 @@ to enable Engineer designations on an existing database. Existing installations
 without a notifications table should also run
 `database/add_ticket_notifications.sql`. Run
 `database/add_ticket_assignment_owner.sql` to track which IT Staff member
-assigned each ticket.
+assigned each ticket. Run `database/add_comment_attachment.sql` to enable file
+attachments on ticket comments.

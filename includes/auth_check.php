@@ -1,19 +1,21 @@
 <?php
 // includes/auth_check.php — Authentication Guard
+require_once __DIR__ . '/helpers.php';
+
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
 // Check if user is logged in
 if (empty($_SESSION['user_id']) || empty($_SESSION['user_role'])) {
-    // Determine path to auth/login.php dynamically based on depth
-    $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME']));
-    $basePath = '/ITHelp_Desk';
-    if (strpos($scriptDir, '/ITHelp_Desk') !== false) {
-        $loginUrl = $basePath . '/auth/login.php';
-    } else {
-        $loginUrl = '/auth/login.php';
+    if (is_api_request()) {
+        send_json([
+            'status'  => 'failed',
+            'message' => 'Authentication required. Please log in first.'
+        ], 401);
     }
+    $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME']));
+    $loginUrl  = (strpos($scriptDir, '/ITHelp_Desk') !== false) ? '/ITHelp_Desk/auth/login.php' : '/auth/login.php';
     header("Location: $loginUrl");
     exit;
 }
@@ -39,6 +41,12 @@ if ($currentUser['role'] === 'engineer') {
     }
 
     if (!$isAllowed) {
+        if (is_api_request()) {
+            send_json([
+                'status'  => 'failed',
+                'message' => 'Access denied for Engineer role on this endpoint.'
+            ], 403);
+        }
         header('Location: /ITHelp_Desk/dashboard/index.php');
         exit;
     }
