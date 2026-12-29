@@ -245,6 +245,10 @@ body {
   margin-bottom: 24px;
 }
 
+.dashboard-subtitle {
+  color: #1f2937;
+}
+
 .dashboard-card,
 .submit-card,
 .content-card {

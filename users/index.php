@@ -32,8 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $alertError = 'All fields are required to register a new user.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $alertError = 'Please provide a valid email address.';
-    } elseif (strlen($password) < 6) {
-        $alertError = 'Password must be at least 6 characters.';
+    } elseif (($passwordError = validate_password_strength($password)) !== null) {
+        $alertError = $passwordError;
     } elseif ($roleId === 4 && !in_array($designation, $engineerDesignations, true)) {
         $alertError = 'Please select an Engineer designation.';
     } else {
@@ -296,7 +296,8 @@ require_once __DIR__ . '/../includes/header.php';
 
           <div class="mb-3">
             <label class="form-group-label" for="add_email">Email Address</label>
-            <input type="email" class="form-control" id="add_email" name="email" placeholder="e.g. john@helpdesk.com" required />
+            <input type="email" class="form-control" id="add_email" name="email" placeholder="e.g. john@helpdesk.com" aria-describedby="addEmailError" required />
+            <div class="invalid-feedback" id="addEmailError"></div>
           </div>
 
           <div class="mb-3">
@@ -330,11 +331,12 @@ require_once __DIR__ . '/../includes/header.php';
           <div class="mb-3">
             <label class="form-group-label" for="add_password">Initial Password</label>
             <div class="input-group">
-              <input type="password" class="form-control" id="add_password" name="password" placeholder="At least 6 characters" required />
+              <input type="password" class="form-control" id="add_password" name="password" placeholder="8–12 characters" minlength="8" maxlength="12" required />
               <button type="button" class="btn btn-outline-secondary" id="toggleAddPassword" aria-label="Show password" aria-pressed="false">
                 <i class="bi bi-eye" id="addPasswordEyeIcon" aria-hidden="true"></i>
               </button>
             </div>
+            <div class="form-text">Use 8–12 characters, including an uppercase letter, a lowercase letter, a number, and a special character (e.g. @, #, $, !).</div>
           </div>
         </div>
         <div class="modal-footer bg-light">
@@ -382,6 +384,25 @@ require_once __DIR__ . '/../includes/header.php';
     const addRoleSelect = document.getElementById('add_role_id');
     const designationGroup = document.getElementById('addDesignationGroup');
     const designationSelect = document.getElementById('add_designation');
+    const addEmailInput = document.getElementById('add_email');
+    const addEmailError = document.getElementById('addEmailError');
+    const addUserForm = document.getElementById('addUserModal').querySelector('form');
+
+    const validateAddEmail = () => {
+      const email = addEmailInput.value.trim();
+      const isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+      addEmailInput.classList.toggle('is-invalid', email !== '' && !isValid);
+      addEmailError.textContent = email !== '' && !isValid ? 'Please enter a valid email address.' : '';
+      return email !== '' && isValid;
+    };
+
+    addEmailInput.addEventListener('input', validateAddEmail);
+    addUserForm.addEventListener('submit', (event) => {
+      if (!validateAddEmail()) {
+        event.preventDefault();
+        addEmailInput.focus();
+      }
+    });
 
     const toggleEngineerDesignation = () => {
       const isEngineer = addRoleSelect.value === '4';

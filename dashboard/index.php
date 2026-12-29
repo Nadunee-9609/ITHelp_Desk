@@ -74,7 +74,7 @@ if ($userRole === 'user') {
     require_once __DIR__ . '/../includes/header.php';
     ?>
     <h1 class="page-title">Dashboard</h1>
-    <p class="page-subtitle">Welcome back, <?= htmlspecialchars($fullName) ?>. Here is a summary of your support tickets.</p>
+    <p class="page-subtitle dashboard-subtitle">Welcome back, <?= htmlspecialchars($fullName) ?>. Here is a summary of your support tickets.</p>
 
     <?php if (!empty($alertSuccess)): ?>
       <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
@@ -262,7 +262,7 @@ elseif ($userRole === 'engineer') {
     ?>
     <div class="mb-4">
       <h1 class="page-title mb-1">Engineer Dashboard</h1>
-      <p class="page-subtitle mb-0">Review tickets assigned to you and post updates after resolving them.</p>
+      <p class="page-subtitle dashboard-subtitle mb-0">Welcome back, <?= htmlspecialchars($fullName) ?>. Review tickets assigned to you and post updates after resolving them.</p>
     </div>
 
     <?php if ($alertError !== ''): ?>
@@ -493,7 +493,7 @@ elseif ($userRole === 'it_staff') {
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
         <h1 class="page-title mb-1">IT Staff Dashboard</h1>
-        <p class="page-subtitle mb-0">System tickets queue, staff workload overview, and priority distribution.</p>
+        <p class="page-subtitle dashboard-subtitle mb-0">System tickets queue, staff workload overview, and priority distribution.</p>
       </div>
       <div class="d-flex gap-2">
         <a href="../tickets/pending.php" class="btn btn-warning text-dark fw-semibold px-3 py-2">
@@ -850,7 +850,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
     <h1 class="page-title mb-1">Admin Dashboard</h1>
-    <p class="page-subtitle mb-0">System-wide real-time metrics, analytics trends, and staff performance overview.</p>
+    <p class="page-subtitle dashboard-subtitle mb-0">System-wide real-time metrics, analytics trends, and staff performance overview.</p>
   </div>
 </div>
 

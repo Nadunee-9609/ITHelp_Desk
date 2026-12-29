@@ -580,7 +580,7 @@ require_once __DIR__ . '/../includes/header.php';
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['user_comment_token']) ?>" />
             <label class="form-label mb-0 fw-semibold text-dark" for="user_ticket_status">Status:</label>
             <select name="new_status" id="user_ticket_status" class="form-select form-select-sm" required>
-              <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>New</option>
+              <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>Open</option>
               <option value="Assigned" <?= ($ticket['status'] === 'Assigned') ? 'selected' : '' ?>>Assigned</option>
               <option value="In Progress" <?= ($ticket['status'] === 'In Progress') ? 'selected' : '' ?>>In Progress</option>
               <option value="Resolved" <?= ($ticket['status'] === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
@@ -691,7 +691,7 @@ require_once __DIR__ . '/../includes/header.php';
           <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['engineer_comment_token']) ?>" />
           <label class="form-label small fw-bold text-dark mb-0 me-2" for="engineer_new_status">Status:</label>
           <select name="new_status" id="engineer_new_status" class="form-select form-select-sm" style="max-width: 220px;" required>
-            <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>New</option>
+            <option value="Open" <?= ($ticket['status'] === 'Open') ? 'selected' : '' ?>>Open</option>
             <option value="Assigned" <?= ($ticket['status'] === 'Assigned') ? 'selected' : '' ?>>Assigned</option>
             <option value="In Progress" <?= ($ticket['status'] === 'In Progress') ? 'selected' : '' ?>>In Progress</option>
             <option value="Resolved" <?= ($ticket['status'] === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
