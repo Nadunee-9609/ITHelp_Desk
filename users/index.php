@@ -306,7 +306,6 @@ require_once __DIR__ . '/../includes/header.php';
               <option value="3" selected>User</option>
               <option value="2">IT Staff</option>
               <option value="4">Engineer</option>
-              <option value="1">Admin</option>
             </select>
           </div>
 

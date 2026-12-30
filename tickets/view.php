@@ -395,7 +395,7 @@ $staffList = [];
 if (in_array($userRole, ['it_staff', 'admin'])) {
     try {
         $stListStmt = $pdo->query(
-            "SELECT u.user_id, u.full_name, r.role_name
+            "SELECT u.user_id, u.full_name, u.designation, r.role_name
              FROM users u
              JOIN roles r ON r.role_id = u.role_id
              WHERE r.role_name IN ('it_staff', 'admin', 'engineer') AND u.status = 'Active'
@@ -654,8 +654,23 @@ require_once __DIR__ . '/../includes/header.php';
             <select name="reassign_staff_id" class="form-select form-select-sm">
               <option value="">Select Technician...</option>
               <?php foreach ($staffList as $stMember): ?>
+                <?php
+                  $assigneeLabel = $stMember['full_name'];
+                  if ($stMember['role_name'] === 'engineer') {
+                      if (!empty($stMember['designation'])) {
+                          $designationLabel = 'Engineer(' . $stMember['designation'] . ')';
+                          $assigneeLabel = ($stMember['full_name'] === $designationLabel)
+                              ? $designationLabel
+                              : $stMember['full_name'] . ' — ' . $designationLabel;
+                      } else {
+                          $assigneeLabel .= ' (Engineer)';
+                      }
+                  } else {
+                      $assigneeLabel .= ($stMember['role_name'] === 'admin') ? ' (Admin)' : ' (IT Staff)';
+                  }
+                ?>
                 <option value="<?= $stMember['user_id'] ?>" <?= ((int)$ticket['staff_id'] === (int)$stMember['user_id']) ? 'selected' : '' ?>>
-                  <?= htmlspecialchars($stMember['full_name']) ?> (<?= ($stMember['role_name'] === 'admin') ? 'Admin' : 'IT Staff' ?>)
+                  <?= htmlspecialchars($assigneeLabel) ?>
                 </option>
               <?php endforeach; ?>
             </select>
