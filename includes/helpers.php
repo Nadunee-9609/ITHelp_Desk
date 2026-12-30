@@ -31,11 +31,6 @@ function format_ticket_code(int $ticketId): string
     return 'INC-' . str_pad((string)$ticketId, 4, '0', STR_PAD_LEFT);
 }
 
-function badge_slug(string $value): string
-{
-    return strtolower(str_replace(' ', '-', $value));
-}
-
 function validate_password_strength(string $password): ?string
 {
     if (strlen($password) < 8 || strlen($password) > 12) {
