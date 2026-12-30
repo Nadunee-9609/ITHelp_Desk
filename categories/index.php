@@ -127,7 +127,7 @@ try {
                             FROM categories c 
                             LEFT JOIN tickets t ON t.category_id = c.category_id 
                             GROUP BY c.category_id 
-                            ORDER BY c.category_name ASC");
+                            ORDER BY c.category_id ASC");
     $categories = $catStmt->fetchAll();
 } catch (PDOException $e) {
     $categories = [];

@@ -14,6 +14,9 @@ if ($userRole === 'user') {
 }
 $isAdmin   = ($userRole === 'admin');
 $canDelete = in_array($userRole, ['admin', 'it_staff']);
+if ($canDelete && empty($_SESSION['ticket_delete_token'])) {
+    $_SESSION['ticket_delete_token'] = bin2hex(random_bytes(32));
+}
 
 $pageTitle  = $isAdmin ? 'All Tickets' : 'Tickets';
 $activePage = 'tickets';
@@ -22,11 +25,23 @@ $alertSuccess = '';
 $alertError   = '';
 
 if (isset($_GET['deleted']) && $_GET['deleted'] == '1') {
-    $alertSuccess = 'Ticket has been successfully deleted.';
+    $alertSuccess = (($_GET['cleanup'] ?? '') === 'failed')
+        ? 'Ticket deleted, but its attachment could not be removed. An administrator has been notified.'
+        : 'Ticket has been successfully deleted.';
 } elseif (isset($_GET['updated']) && $_GET['updated'] == '1') {
     $alertSuccess = 'Ticket has been successfully updated.';
 } elseif (isset($_GET['error']) && $_GET['error'] === 'unauthorized') {
     $alertError = 'Access Denied: Only Admin or IT Staff are permitted to delete tickets.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'csrf') {
+    $alertError = 'Your session expired or the request could not be verified. Please try again.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'invalid_request') {
+    $alertError = 'Invalid ticket deletion request.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'invalid_ticket') {
+    $alertError = 'Please select a valid ticket to delete.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'not_found') {
+    $alertError = 'The ticket was not found or has already been deleted.';
+} elseif (isset($_GET['error']) && $_GET['error'] === 'delete_failed') {
+    $alertError = 'The ticket could not be deleted. Please try again or contact an administrator.';
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -319,10 +334,13 @@ require_once __DIR__ . '/../includes/header.php';
                   </a>
                   <!-- Delete (Admin / IT Staff only) -->
                   <?php if ($canDelete): ?>
-                  <a href="delete.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-danger" title="Delete Ticket" aria-label="Delete Ticket"
-                     onclick="return confirm('Delete ticket <?= htmlspecialchars($formattedId) ?> permanently?');">
-                    <i class="bi bi-trash" aria-hidden="true"></i>
-                  </a>
+                  <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Delete ticket <?= htmlspecialchars($formattedId) ?> permanently?');">
+                    <input type="hidden" name="ticket_id" value="<?= (int)$t['ticket_id'] ?>" />
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['ticket_delete_token']) ?>" />
+                    <button type="submit" class="btn btn-light border py-1 px-2 text-danger" title="Delete Ticket" aria-label="Delete Ticket">
+                      <i class="bi bi-trash" aria-hidden="true"></i>
+                    </button>
+                  </form>
                   <?php endif; ?>
                 </div>
               </td>
