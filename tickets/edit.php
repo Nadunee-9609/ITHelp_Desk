@@ -8,6 +8,10 @@ if ($userRole === 'engineer') {
     header('Location: ../dashboard/index.php');
     exit;
 }
+if ($userRole === 'admin') {
+    header('Location: list.php');
+    exit;
+}
 
 $ticketId = (int)($_GET['id'] ?? 0);
 if ($ticketId <= 0) {

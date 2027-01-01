@@ -105,9 +105,10 @@ if ($userRole === 'engineer' && (int)$ticket['staff_id'] !== $userId) {
 // Save as last viewed ticket in session
 $_SESSION['last_viewed_ticket'] = $ticketId;
 
-if ($userRole === 'user') {
-    if (empty($_SESSION['user_comment_token'])) {
-        $_SESSION['user_comment_token'] = bin2hex(random_bytes(32));
+if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
+    $commentTokenKey = ($userRole === 'user') ? 'user_comment_token' : 'staff_comment_token';
+    if (empty($_SESSION[$commentTokenKey])) {
+        $_SESSION[$commentTokenKey] = bin2hex(random_bytes(32));
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -115,9 +116,9 @@ if ($userRole === 'user') {
         $action = $_POST['action'] ?? '';
         $commentInput = $_POST['comment_text'] ?? '';
 
-        if (!is_string($postedToken) || !hash_equals($_SESSION['user_comment_token'], $postedToken)) {
+        if (!is_string($postedToken) || !hash_equals($_SESSION[$commentTokenKey], $postedToken)) {
             $alertError = 'Your session expired. Refresh the page and try again.';
-        } elseif ($action === 'update_status') {
+        } elseif ($action === 'update_status' && $userRole === 'user') {
             $newStatus = $_POST['new_status'] ?? '';
             $allowedStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
             $oldStatus = (string)$ticket['status'];
@@ -189,8 +190,14 @@ if ($userRole === 'user') {
         } elseif (mb_strlen(trim($commentInput)) > 5000) {
             $commentTextValue = trim($commentInput);
             $alertError = 'Comments must be 5,000 characters or fewer.';
+        } elseif (in_array($userRole, ['it_staff', 'admin'], true)
+            && (!is_string($_POST['comment_type'] ?? 'public')
+                || !in_array($_POST['comment_type'] ?? 'public', ['public', 'internal'], true))) {
+            $alertError = 'Please select a valid comment type.';
         } else {
             $commentTextValue = trim($commentInput);
+            $isInternal = in_array($userRole, ['it_staff', 'admin'], true)
+                && ($_POST['comment_type'] ?? 'public') === 'internal' ? 1 : 0;
             $attachmentFilename = null;
             $attachmentPath = null;
             $upload = $_FILES['comment_attachment'] ?? null;
@@ -250,23 +257,75 @@ if ($userRole === 'user') {
 
             if ($alertError === '') {
                 try {
+                    $pdo->beginTransaction();
                     $commentStmt = $pdo->prepare(
                         "INSERT INTO comments (ticket_id, user_id, comment_text, attachment, is_internal, comment_date)
-                         VALUES (:ticket_id, :user_id, :comment_text, :attachment, 0, NOW())"
+                         VALUES (:ticket_id, :user_id, :comment_text, :attachment, :is_internal, NOW())"
                     );
                     $commentStmt->execute([
                         ':ticket_id'    => $ticketId,
                         ':user_id'      => $userId,
                         ':comment_text' => $commentTextValue,
-                        ':attachment'   => $attachmentFilename
+                        ':attachment'   => $attachmentFilename,
+                        ':is_internal'  => $isInternal
                     ]);
+
+                    $notificationRecipients = [];
+                    if (in_array($userRole, ['it_staff', 'admin'], true)) {
+                        $ticketCode = format_ticket_code($ticketId);
+                        $counterpartRole = ($userRole === 'admin') ? 'it_staff' : 'admin';
+                        $recipientStmt = $pdo->prepare(
+                            "SELECT u.user_id
+                             FROM users u
+                             JOIN roles r ON r.role_id = u.role_id
+                             WHERE r.role_name = :role_name
+                               AND u.status = 'Active'
+                               AND u.user_id <> :author_id"
+                        );
+                        $recipientStmt->execute([
+                            ':role_name' => $counterpartRole,
+                            ':author_id' => $userId
+                        ]);
+                        $staffNotificationMessage = ($isInternal === 1 ? 'New internal note' : 'New comment')
+                            . " from {$fullName} on ticket {$ticketCode}.";
+                        foreach ($recipientStmt->fetchAll(PDO::FETCH_COLUMN) as $recipientId) {
+                            $notificationRecipients[(int)$recipientId] = $staffNotificationMessage;
+                        }
+
+                        if ($isInternal === 0
+                            && !empty($ticket['user_id'])
+                            && (int)$ticket['user_id'] !== $userId
+                            && !isset($notificationRecipients[(int)$ticket['user_id']])) {
+                            $notificationRecipients[(int)$ticket['user_id']]
+                                = "IT support added a comment to your ticket {$ticketCode}.";
+                        }
+                    }
+
+                    if (!empty($notificationRecipients)) {
+                        $notificationStmt = $pdo->prepare(
+                            "INSERT INTO notifications (user_id, ticket_id, message, is_read, created_at)
+                             VALUES (:user_id, :ticket_id, :message, 0, NOW())"
+                        );
+                        foreach ($notificationRecipients as $recipientId => $message) {
+                            $notificationStmt->execute([
+                                ':user_id'   => $recipientId,
+                                ':ticket_id' => $ticketId,
+                                ':message'   => $message
+                            ]);
+                        }
+                    }
+
+                    $pdo->commit();
                     header('Location: view.php?id=' . $ticketId . '&comment=posted');
                     exit;
                 } catch (PDOException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
                     if ($attachmentPath !== null && is_file($attachmentPath) && !unlink($attachmentPath)) {
                         error_log('Unable to remove orphaned comment attachment: ' . $attachmentPath);
                     }
-                    error_log('User comment insert failed: ' . $e->getMessage());
+                    error_log('Ticket comment/notification save failed: ' . $e->getMessage());
                     $alertError = 'Unable to post your comment right now.';
                 }
             }
@@ -911,13 +970,16 @@ require_once __DIR__ . '/../includes/header.php';
   <!-- Add Comment / Internal Note Box -->
   <div class="add-comment-box pt-3 border-top">
     <h4 class="fs-6 fw-bold text-dark mb-2"><?= in_array($userRole, ['user', 'engineer'], true) ? 'Add a Comment' : 'Add Response or Note' ?></h4>
-    <form method="<?= in_array($userRole, ['user', 'engineer'], true) ? 'POST' : 'GET' ?>" action="view.php?id=<?= (int)$ticketId ?>" enctype="multipart/form-data" <?= in_array($userRole, ['user', 'engineer'], true) ? '' : 'onsubmit="return false;"' ?> novalidate>
+    <form method="POST" action="view.php?id=<?= (int)$ticketId ?>" enctype="multipart/form-data" novalidate>
       <?php if ($userRole === 'engineer'): ?>
         <input type="hidden" name="action" value="add_comment" />
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['engineer_comment_token']) ?>" />
       <?php elseif ($userRole === 'user'): ?>
         <input type="hidden" name="action" value="add_comment" />
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['user_comment_token']) ?>" />
+      <?php elseif (in_array($userRole, ['it_staff', 'admin'], true)): ?>
+        <input type="hidden" name="action" value="add_comment" />
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['staff_comment_token']) ?>" />
       <?php endif; ?>
 
       <!-- Staff Option: Public Comment vs Internal Note -->
@@ -972,15 +1034,9 @@ require_once __DIR__ . '/../includes/header.php';
       <?php endif; ?>
 
       <div class="d-flex justify-content-end">
-        <?php if (in_array($userRole, ['user', 'engineer'], true)): ?>
-          <button type="submit" class="btn btn-primary fw-semibold px-4">
-            <i class="bi bi-send me-1"></i> Post Comment
-          </button>
-        <?php else: ?>
-          <button type="button" class="btn btn-primary fw-semibold px-4" onclick="alert('Add Comment functionality coming soon.')">
-            <i class="bi bi-send me-1"></i> Post Update
-          </button>
-        <?php endif; ?>
+        <button type="submit" class="btn btn-primary fw-semibold px-4">
+          <i class="bi bi-send me-1"></i> <?= in_array($userRole, ['it_staff', 'admin'], true) ? 'Post Update' : 'Post Comment' ?>
+        </button>
       </div>
     </form>
   </div>

@@ -328,10 +328,12 @@ require_once __DIR__ . '/../includes/header.php';
                   <a href="view.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-dark" title="View Ticket" aria-label="View Ticket">
                     <i class="bi bi-eye" aria-hidden="true"></i>
                   </a>
+                  <?php if (!$isAdmin): ?>
                   <!-- Edit -->
                   <a href="edit.php?id=<?= $t['ticket_id'] ?>" class="btn btn-light border py-1 px-2 text-primary" title="Edit Ticket" aria-label="Edit Ticket">
                     <i class="bi bi-pencil" aria-hidden="true"></i>
                   </a>
+                  <?php endif; ?>
                   <!-- Delete (Admin / IT Staff only) -->
                   <?php if ($canDelete): ?>
                   <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Delete ticket <?= htmlspecialchars($formattedId) ?> permanently?');">
