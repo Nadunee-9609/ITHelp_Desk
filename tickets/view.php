@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/db.php';
 $userId   = (int)$currentUser['id'];
 $fullName = $currentUser['full_name'];
 $userRole = $currentUser['role'] ?? 'user';
+$isApi    = is_api_request();
 
 $alertSuccess = '';
 $alertError   = '';
@@ -48,6 +49,9 @@ if ($ticketId <= 0) {
 }
 
 if ($ticketId <= 0) {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Ticket not found.'], 404);
+    }
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
     } elseif ($userRole === 'engineer') {
@@ -79,6 +83,9 @@ $stmt->execute([':id' => $ticketId]);
 $ticket = $stmt->fetch();
 
 if (!$ticket) {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Ticket not found.'], 404);
+    }
     if ($userRole === 'user') {
         header('Location: my_tickets.php');
     } elseif ($userRole === 'engineer') {
@@ -93,17 +100,37 @@ if (!$ticket) {
 
 // Access check: normal users can only view their own tickets
 if ($userRole === 'user' && (int)$ticket['user_id'] !== $userId) {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Access denied: you can only view your own tickets.'], 403);
+    }
     header('Location: my_tickets.php');
     exit;
 }
 
 if ($userRole === 'engineer' && (int)$ticket['staff_id'] !== $userId) {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Access denied: this ticket is not assigned to you.'], 403);
+    }
     header('Location: ../dashboard/index.php');
     exit;
 }
 
+// Mark clicked notification as read (for both API and browser requests)
+$notificationMarkedRead = false;
+if (!empty($_GET['notif_id'])) {
+    try {
+        $markStmt = $pdo->prepare("UPDATE notifications SET is_read = 1 WHERE notification_id = :nid AND user_id = :uid");
+        $markStmt->execute([
+            ':nid' => (int)$_GET['notif_id'],
+            ':uid' => $userId
+        ]);
+        $notificationMarkedRead = ($markStmt->rowCount() > 0);
+    } catch (PDOException $e) {}
+}
+
 // Save as last viewed ticket in session
 $_SESSION['last_viewed_ticket'] = $ticketId;
+$postInput = ($_SERVER['REQUEST_METHOD'] === 'POST' && is_json_body()) ? read_json_input() : $_POST;
 
 if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
     $commentTokenKey = ($userRole === 'user') ? 'user_comment_token' : 'staff_comment_token';
@@ -112,14 +139,14 @@ if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $postedToken = $_POST['csrf_token'] ?? '';
-        $action = $_POST['action'] ?? '';
-        $commentInput = $_POST['comment_text'] ?? '';
+        $postedToken = $postInput['csrf_token'] ?? '';
+        $action = $postInput['action'] ?? '';
+        $commentInput = $postInput['comment_text'] ?? '';
 
         if (!is_string($postedToken) || !hash_equals($_SESSION[$commentTokenKey], $postedToken)) {
             $alertError = 'Your session expired. Refresh the page and try again.';
         } elseif ($action === 'update_status' && $userRole === 'user') {
-            $newStatus = $_POST['new_status'] ?? '';
+            $newStatus = $postInput['new_status'] ?? '';
             $allowedStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
             $oldStatus = (string)$ticket['status'];
 
@@ -172,6 +199,9 @@ if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
                         ]);
 
                         $pdo->commit();
+                        if ($isApi) {
+                            send_json(['status' => 'success', 'message' => 'Ticket status updated successfully.', 'new_status' => $newStatus], 200);
+                        }
                         header('Location: view.php?id=' . $ticketId . '&status=updated');
                         exit;
                     }
@@ -191,13 +221,13 @@ if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
             $commentTextValue = trim($commentInput);
             $alertError = 'Comments must be 5,000 characters or fewer.';
         } elseif (in_array($userRole, ['it_staff', 'admin'], true)
-            && (!is_string($_POST['comment_type'] ?? 'public')
-                || !in_array($_POST['comment_type'] ?? 'public', ['public', 'internal'], true))) {
+            && (!is_string($postInput['comment_type'] ?? 'public')
+                || !in_array($postInput['comment_type'] ?? 'public', ['public', 'internal'], true))) {
             $alertError = 'Please select a valid comment type.';
         } else {
             $commentTextValue = trim($commentInput);
             $isInternal = in_array($userRole, ['it_staff', 'admin'], true)
-                && ($_POST['comment_type'] ?? 'public') === 'internal' ? 1 : 0;
+                && ($postInput['comment_type'] ?? 'public') === 'internal' ? 1 : 0;
             $attachmentFilename = null;
             $attachmentPath = null;
             $upload = $_FILES['comment_attachment'] ?? null;
@@ -316,6 +346,9 @@ if (in_array($userRole, ['user', 'it_staff', 'admin'], true)) {
                     }
 
                     $pdo->commit();
+                    if ($isApi) {
+                        send_json(['status' => 'success', 'message' => 'Your comment was posted successfully.'], 201);
+                    }
                     header('Location: view.php?id=' . $ticketId . '&comment=posted');
                     exit;
                 } catch (PDOException $e) {
@@ -339,13 +372,13 @@ if ($userRole === 'engineer') {
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $postedToken = $_POST['csrf_token'] ?? '';
-        $action      = $_POST['action'] ?? 'add_comment';
+        $postedToken = $postInput['csrf_token'] ?? '';
+        $action      = $postInput['action'] ?? 'add_comment';
 
         if (!is_string($postedToken) || !hash_equals($_SESSION['engineer_comment_token'], $postedToken)) {
             $alertError = 'Your session expired. Refresh the page and try again.';
         } elseif ($action === 'update_status') {
-            $newStatus       = trim((string)($_POST['new_status'] ?? ''));
+            $newStatus       = trim((string)($postInput['new_status'] ?? ''));
             $allowedStatuses = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
             $oldStatus       = (string)$ticket['status'];
 
@@ -406,6 +439,9 @@ if ($userRole === 'engineer') {
                     }
 
                     $pdo->commit();
+                    if ($isApi) {
+                        send_json(['status' => 'success', 'message' => 'Ticket status updated successfully.', 'new_status' => $newStatus], 200);
+                    }
                     header('Location: view.php?id=' . $ticketId . '&status=updated');
                     exit;
                 } catch (PDOException $e) {
@@ -417,7 +453,7 @@ if ($userRole === 'engineer') {
                 }
             }
         } else {
-            $commentTextValue = trim($_POST['comment_text'] ?? '');
+            $commentTextValue = trim((string)($postInput['comment_text'] ?? ''));
 
             if ($commentTextValue === '') {
                 $alertError = 'Please enter a comment before posting.';
@@ -434,6 +470,9 @@ if ($userRole === 'engineer') {
                         ':user_id'      => $userId,
                         ':comment_text' => $commentTextValue
                     ]);
+                    if ($isApi) {
+                        send_json(['status' => 'success', 'message' => 'Your comment was posted successfully.'], 201);
+                    }
                     header('Location: view.php?id=' . $ticketId . '&comment=posted');
                     exit;
                 } catch (PDOException $e) {
@@ -540,13 +579,81 @@ try {
     $comments = [];
 }
 
-$formattedId = 'INC-' . str_pad($ticket['ticket_id'], 4, '0', STR_PAD_LEFT);
+$formattedId = format_ticket_code((int)$ticket['ticket_id']);
 $pageTitle   = $formattedId . ' - ' . $ticket['subject'];
 $activePage  = 'ticket_details';
 
 $statusText   = $ticket['status'];
 $statusSlug   = strtolower(str_replace(' ', '-', $statusText));
 $prioritySlug = strtolower($ticket['priority']);
+
+if ($isApi) {
+    if ($alertError !== '') {
+        send_json(['status' => 'failed', 'message' => $alertError], 400);
+    }
+
+    $unreadNotifCount = 0;
+    try {
+        $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = :uid AND (is_read = 0 OR is_read IS NULL)");
+        $cntStmt->execute([':uid' => $userId]);
+        $unreadNotifCount = (int)$cntStmt->fetchColumn();
+    } catch (PDOException $e) {}
+
+    $historyData = array_map(static function (array $h): array {
+        return [
+            'old_status'   => $h['old_status'] ?? null,
+            'new_status'   => $h['new_status'],
+            'changed_by'   => $h['changer_name'] ?? 'System',
+            'changed_date' => $h['changed_date'],
+            'notes'        => $h['notes'] ?? null,
+        ];
+    }, $history);
+
+    $commentsData = array_map(static function (array $c): array {
+        return [
+            'comment_id'   => (int)$c['comment_id'],
+            'author'       => $c['full_name'],
+            'role'         => $c['role_name'],
+            'comment_text' => $c['comment_text'],
+            'attachment'   => $c['attachment'] ?? null,
+            'is_internal'  => !empty($c['is_internal']) && (int)$c['is_internal'] === 1,
+            'comment_date' => $c['comment_date'],
+        ];
+    }, $comments);
+
+    $activeTokenKey = ($userRole === 'engineer')
+        ? 'engineer_comment_token'
+        : (($userRole === 'user') ? 'user_comment_token' : 'staff_comment_token');
+
+    $response = [
+        'status'               => 'success',
+        'csrf_token'           => $_SESSION[$activeTokenKey] ?? '',
+        'ticket'               => [
+            'ticket_id'     => (int)$ticket['ticket_id'],
+            'ticket_code'   => $formattedId,
+            'subject'       => $ticket['subject'],
+            'description'   => $ticket['description'],
+            'category'      => $ticket['category_name'],
+            'priority'      => $ticket['priority'],
+            'status'        => $ticket['status'],
+            'caller_name'   => $ticket['caller_name'],
+            'caller_email'  => $ticket['caller_email'],
+            'assignee_name' => $ticket['assignee_name'],
+            'attachment'    => $ticket['attachment'] ?: null,
+            'created_date'  => $ticket['created_date'],
+            'resolved_date' => $ticket['resolved_date'] ?: null,
+        ],
+        'resolution_history'   => $historyData,
+        'comments'             => $commentsData,
+        'notifications_unread' => $unreadNotifCount,
+    ];
+    if (!empty($_GET['notif_id'])) {
+        $response['notification_id']          = (int)$_GET['notif_id'];
+        $response['notification_marked_read'] = $notificationMarkedRead;
+    }
+
+    send_json($response, 200);
+}
 
 require_once __DIR__ . '/../includes/header.php';
 ?>

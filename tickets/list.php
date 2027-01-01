@@ -4,11 +4,18 @@ require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../config/db.php';
 
 $userRole  = $currentUser['role'] ?? 'user';
+$isApi     = is_api_request();
 if ($userRole === 'engineer') {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Access denied for Engineer role.'], 403);
+    }
     header('Location: ../dashboard/index.php');
     exit;
 }
 if ($userRole === 'user') {
+    if ($isApi) {
+        send_json(['status' => 'failed', 'message' => 'Access denied: Admin or IT Staff role required.'], 403);
+    }
     header('Location: my_tickets.php');
     exit;
 }
@@ -137,6 +144,37 @@ try {
 }
 
 $isFiltered = (!empty($filterStatus) || !empty($filterPriority) || !empty($filterCategory) || !empty($filterStaff));
+
+if ($isApi) {
+    $ticketRows = array_map(static function (array $t): array {
+        return [
+            'ticket_id'     => (int)$t['ticket_id'],
+            'ticket_code'   => format_ticket_code((int)$t['ticket_id']),
+            'subject'       => $t['subject'],
+            'description'   => $t['description'],
+            'category'      => $t['category_name'],
+            'priority'      => $t['priority'],
+            'status'        => $t['status'],
+            'caller_name'   => $t['caller_name'],
+            'assignee_name' => $t['assignee_name'],
+            'created_date'  => $t['created_date'],
+            'resolved_date' => $t['resolved_date'] ?: null,
+        ];
+    }, $tickets);
+
+    $payload = [
+        'status'     => 'success',
+        'csrf_token' => $canDelete ? ($_SESSION['ticket_delete_token'] ?? '') : '',
+        'count'      => count($ticketRows),
+        'tickets'    => $ticketRows,
+    ];
+    if ($alertError !== '') {
+        $payload['alert_error'] = $alertError;
+    } elseif ($alertSuccess !== '') {
+        $payload['alert_success'] = $alertSuccess;
+    }
+    send_json($payload, 200);
+}
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
